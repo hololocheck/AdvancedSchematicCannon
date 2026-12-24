@@ -10,11 +10,11 @@ tags: [ae2, projecte]
 
 ## Where the materials come from
 
-Turn the wheel over **Storage** to choose.
+Turn the wheel over the box right of the power gauge to choose.
 
 ![](bws:advancedschematicannon:wiki/screens/emc-schematic-cannon__storage__en_us.png)
 
-| Storage | Where from |
+| It reads | Where from |
 |---|---|
 | From AE2 & Chests | The AE2 network, and chests and the like next to the cannon |
 | From AE2 Only | The AE2 network |
@@ -32,6 +32,6 @@ It asks AE2 to craft a missing material, which needs a pattern for it in AE2. Th
 
 The EMC Schematic Cannon can use ProjectE's EMC.
 
-- With **EMC Usage** on, materials that are not in the chests or AE2 are paid for with the owner's EMC.
-- Items in the fuel slot turn into the owner's EMC while the owner is on the server.
+- While **EMC Usage** is on, materials that have an EMC value and are not in the chests or AE2 are paid for with the owner's EMC. It starts on.
+- Items with an EMC value in the fuel slot turn into the owner's EMC while the owner is on the server.
 - **Ctrl + left click** an item in your inventory to put it into the fuel slot.

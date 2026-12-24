@@ -10,9 +10,10 @@ tags: [tutorial]
 ```
 
 1. Place the cannon and connect an FE cable or a generator. An AE2 cable gives it both power and the materials in AE2.
-2. Right-click the cannon and put a Create schematic into the schematic slot under **I/O**.
-3. Choose [where the materials come from](cannon/storage.md) with **Storage**, and have them ready there.
-4. Press the start button.
+2. Hold a Create schematic and set the place to build.
+3. Right-click the cannon and put the schematic into the left slot under the power gauge.
+4. Turn the wheel over the box right of the power gauge to choose [where the materials come from](cannon/storage.md), and have them ready there.
+5. Press the start button.
 
 When a material is short, the cannon waits at that block and shows its name under **Missing**. It goes on once the material is there.
 

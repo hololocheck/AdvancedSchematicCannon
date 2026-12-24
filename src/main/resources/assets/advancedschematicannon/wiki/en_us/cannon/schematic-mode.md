@@ -32,4 +32,4 @@ It starts at Replace Solid with Any.
 | Skip Missing Blocks | Blocks without material are skipped. When it is off, the cannon waits for the material |
 | Protect Block Entities | Chests and the like are left where they stand |
 
-Both work in [Filler Mode](filler-mode.md) too.
+Both work in [Filler Mode](filler-mode.md) too. Set them in Schematic Mode.

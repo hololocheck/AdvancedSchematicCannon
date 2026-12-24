@@ -9,7 +9,7 @@ tags: [tool, item]
 ```embed:item id=advancedschematicannon:range_board size=48 label=true
 ```
 
-Sets the range of [Filler Mode](../cannon/filler-mode.md). Put it into the cannon's schematic slot.
+Sets the range of [Filler Mode](../cannon/filler-mode.md). Put it into a cannon in Filler Mode.
 
 [[TOC]]
 
@@ -19,7 +19,7 @@ Hold the board and right-click the blocks at two opposite corners, one after the
 
 ## Moving one corner
 
-Turn **Alt + wheel** to switch to the edit mode.
+Use **Alt + wheel** to switch to the edit mode.
 
 | Input | What it does |
 |---|---|

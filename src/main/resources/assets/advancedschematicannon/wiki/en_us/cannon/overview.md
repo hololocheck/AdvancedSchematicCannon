@@ -16,9 +16,9 @@ Right-click the cannon to open it.
 
 | Where | What |
 |---|---|
-| Left | The blocks it needs. In Filler Mode, the material slots |
+| Left | The blocks it needs. In Filler Mode the material slots, in Removal Mode the blocks to take out |
 | Top right | The status, the progress and the current mode |
-| Right | Power, storage, I/O, start and stop |
+| Right | Power, where the materials come from, the schematic slot, and the start, pause and stop buttons |
 | Bottom right | The owner |
 
 After a pause it goes on from where it was. Stopping clears the progress, and the next start begins again.
@@ -28,9 +28,9 @@ After a pause it goes on from where it was. Stopping clears the progress, and th
 | Item | What it does |
 |---|---|
 | Mode | The wheel switches between [Schematic Mode](schematic-mode.md) and [Filler Mode](filler-mode.md). A click opens the settings of the mode |
-| Speed | Blocks placed per tick, 1 to 256 with the wheel. Faster takes more power |
-| [Storage](storage.md) | Where the materials come from |
-| Reuse | Keeps the schematic after the build |
+| Speed | Blocks placed per tick, 1 to 256 with the wheel. Faster uses more power in the same time |
+| [Where the materials come from](storage.md) | The box that reads From AE2 & Chests or the like. Change it with the wheel |
+| Reuse | Keeps the schematic or the Range Board after the job. When it is off, it comes out blank in the output slot |
 | Preview | Shows a frame around the build in the world |
 | [EMC Usage](storage.md) | Uses EMC for missing materials (EMC Schematic Cannon) |
 

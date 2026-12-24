@@ -9,7 +9,7 @@ tags: [tool, item]
 ```embed:item id=advancedschematicannon:range_board size=48 label=true
 ```
 
-[フィラーモード](../cannon/filler-mode.md)の範囲を決めるアイテムです。砲の概略図スロットに入れて使います。
+[フィラーモード](../cannon/filler-mode.md)の範囲を決めるアイテムです。フィラーモードにした砲に入れて使います。
 
 [[TOC]]
 
