@@ -327,6 +327,44 @@ public class AE2Integration {
         return false;
     }
 
+    /**
+     * Takes up to so many of an item out of the storages the cannon reaches, or with {@code simulate} only says how many
+     * that would be. Each grid is asked once: the cannon's own and the one beside it are mostly the same.
+     */
+    public static int extractItems(Object gridNodeManager, net.minecraft.world.item.ItemStack needed, int count,
+                                   boolean simulate, Level level, BlockPos cannonPos) {
+        try {
+            return extractItemsInternal(gridNodeManager, needed, count, simulate, level, cannonPos);
+        } catch (NoClassDefFoundError | Exception e) {
+            AdvancedSchematicCannon.LOGGER.warn("AE2 extraction failed: {}", e.getMessage());
+            return 0;
+        }
+    }
+
+    private static int extractItemsInternal(Object gridNodeManager, net.minecraft.world.item.ItemStack needed, int count,
+                                            boolean simulate, Level level, BlockPos cannonPos) {
+        var grids = new java.util.LinkedHashMap<appeng.api.networking.IGrid, appeng.api.networking.security.IActionSource>();
+        var own = getActiveGrid(gridNodeManager);
+        if (own != null) grids.put(own, getActionSource(gridNodeManager));
+        for (Direction dir : Direction.values()) {
+            var host = level.getCapability(
+                    appeng.api.AECapabilities.IN_WORLD_GRID_NODE_HOST, cannonPos.relative(dir));
+            var node = host == null ? null : host.getGridNode(dir.getOpposite());
+            var grid = node == null ? null : node.getGrid();
+            if (grid != null) grids.putIfAbsent(grid, appeng.api.networking.security.IActionSource.empty());
+        }
+
+        var key = appeng.api.stacks.AEItemKey.of(needed);
+        var mode = simulate ? appeng.api.config.Actionable.SIMULATE : appeng.api.config.Actionable.MODULATE;
+        long got = 0;
+        for (var grid : grids.entrySet()) {
+            var storage = grid.getKey().getService(appeng.api.networking.storage.IStorageService.class);
+            if (storage == null || key == null || got >= count) continue;
+            got += storage.getInventory().extract(key, count - got, mode, grid.getValue());
+        }
+        return (int) got;
+    }
+
     // ========== 自動クラフト ==========
 
     /**

@@ -4,6 +4,7 @@ import com.example.advancedschematicannon.AdvancedSchematicCannon;
 import com.example.advancedschematicannon.ModRegistry;
 import com.example.advancedschematicannon.gui.EMCSchematicCannonMenu;
 import com.example.advancedschematicannon.integration.AE2Integration;
+import com.example.advancedschematicannon.integration.CreateBridge;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.HolderLookup;
@@ -28,9 +29,11 @@ import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.inventory.AbstractContainerMenu;
+import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.EntityBlock;
 import net.minecraft.world.level.block.Mirror;
 import net.minecraft.world.level.block.Rotation;
 import net.minecraft.world.level.block.entity.BlockEntity;
@@ -39,6 +42,7 @@ import net.neoforged.neoforge.capabilities.Capabilities;
 import net.neoforged.neoforge.common.util.FakePlayer;
 import net.neoforged.neoforge.energy.EnergyStorage;
 import net.neoforged.neoforge.items.IItemHandler;
+import net.neoforged.neoforge.items.ItemHandlerHelper;
 import net.neoforged.neoforge.items.ItemStackHandler;
 import org.jetbrains.annotations.Nullable;
 
@@ -47,6 +51,7 @@ import java.math.BigInteger;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.*;
+import java.util.function.ToLongFunction;
 
 public class EMCSchematicCannonBlockEntity extends BlockEntity implements MenuProvider, Clearable {
 
@@ -197,6 +202,8 @@ public class EMCSchematicCannonBlockEntity extends BlockEntity implements MenuPr
     // フィラーモード設定
     private boolean fillerMode = false;
     private FillerModule fillerModule = FillerModule.FILL;
+    // Whether the pending placements hold their block entities turned. A save from before 2026-12-25 does not say so.
+    private boolean placementsTurned = true;
     // The kind of job the pending placements belong to - a filler module's (true) or a schematic's - fixed when they
     // are loaded. The replace rule reads this, not fillerMode: the mode can be switched while a job runs or is paused.
     private boolean fillerJob = false;
@@ -370,6 +377,11 @@ public class EMCSchematicCannonBlockEntity extends BlockEntity implements MenuPr
         // AE2ケーブル給電: 1tick毎に空き容量の上限まで吸い上げ
         pullEnergyFromAE2();
 
+        if (!placementsTurned) {
+            placementsTurned = true;
+            turnOldJob();
+        }
+
         // スケマティック挿入検知 → 自動解析
         if (schematicSlotChanged) {
             schematicSlotChanged = false;
@@ -454,7 +466,7 @@ public class EMCSchematicCannonBlockEntity extends BlockEntity implements MenuPr
             BlockPos targetPos = placement.pos();
             BlockState originalState = placement.state();
             BlockState targetState = originalState;
-
+            CellCost cost = costOf(placement);
 
             // 置換モードチェック (概略図モードだけ。フィラーモードは置換モードを使わない — CannonReplaceRule)
             BlockState existingState = serverLevel.getBlockState(targetPos);
@@ -463,7 +475,7 @@ public class EMCSchematicCannonBlockEntity extends BlockEntity implements MenuPr
             if (!canPlace) {
                 it.remove();
                 placedBlocks++;
-                updateSummaryCount(originalState, placement.nbt());
+                updateSummaryCount(originalState, placement.nbt(), cost);
                 continue;
             }
 
@@ -471,8 +483,18 @@ public class EMCSchematicCannonBlockEntity extends BlockEntity implements MenuPr
             if (skipTileEntities && existingState.hasBlockEntity()) {
                 it.remove();
                 placedBlocks++;
-                updateSummaryCount(originalState, placement.nbt());
+                updateSummaryCount(originalState, placement.nbt(), cost);
                 continue;
+            }
+
+            // What is left out only gets room made for it. The same block there is one that has been set already.
+            if (cost.kind() == CannonCost.Kind.LEFT_OUT) {
+                if (existingState.isAir() || existingState.is(originalState.getBlock())) {
+                    it.remove();
+                    placedBlocks++;
+                    continue;
+                }
+                targetState = Blocks.AIR.defaultBlockState();
             }
 
             // 素材取得: アイテム形態チェック → チェスト → AE2 → 内部EMC → プレイヤーEMC
@@ -533,6 +555,17 @@ public class EMCSchematicCannonBlockEntity extends BlockEntity implements MenuPr
                 if (materialsAcquired) {
                     // cable-parts acquired
                     missingBlockName = "";
+                }
+            } else if (cost.kind() != CannonCost.Kind.OWN_ITEM) {
+                long emcBefore = cachedPlayerEmc;
+                Item missing = pay(cost.items(), owner);
+                materialsAcquired = missing == null;
+                materialSource = "listed";
+                emcSyncNeeded |= cachedPlayerEmc != emcBefore;
+                if (!materialsAcquired) {
+                    missingBlockName = BuiltInRegistries.ITEM.getKey(missing).toString();
+                    // As many as the rest of the job needs: the list still has this cell's.
+                    tryRequestAutoCraft(missing, Math.max(cost.items().get(missing), blockSummary.getOrDefault(missingBlockName, 0)));
                 }
             } else {
                 // 通常ブロック: 既存の素材取得フロー
@@ -608,7 +641,7 @@ public class EMCSchematicCannonBlockEntity extends BlockEntity implements MenuPr
                 if (skipMissing) {
                     it.remove();
                     placedBlocks++;
-                    updateSummaryCount(originalState, placement.nbt());
+                    updateSummaryCount(originalState, placement.nbt(), cost);
                     missingBlockName = "";
                     continue;
                 }
@@ -663,6 +696,7 @@ public class EMCSchematicCannonBlockEntity extends BlockEntity implements MenuPr
                 // 3. NBT復元後にクライアント同期+ネイバー更新（1回で済ませる）
                 serverLevel.sendBlockUpdated(targetPos, targetState, targetState, Block.UPDATE_CLIENTS);
                 serverLevel.updateNeighborsAt(targetPos, targetState.getBlock());
+                setDown(serverLevel, targetPos, targetState);
             } else {
                 serverLevel.setBlock(targetPos, targetState, Block.UPDATE_ALL);
             }
@@ -686,7 +720,7 @@ public class EMCSchematicCannonBlockEntity extends BlockEntity implements MenuPr
                     blockSummary.computeIfPresent(itemId, (k, v) -> v > 1 ? v - 1 : null);
                 }
             } else {
-                updateSummaryCount(originalState, null);
+                updateSummaryCount(originalState, null, cost);
             }
         }
 
@@ -757,21 +791,39 @@ public class EMCSchematicCannonBlockEntity extends BlockEntity implements MenuPr
         if (be == null) return;
 
         try {
-            CompoundTag restored = nbt.copy();
-            // 位置情報を現在の設置先に更新
-            restored.putInt("x", pos.getX());
-            restored.putInt("y", pos.getY());
-            restored.putInt("z", pos.getZ());
-
-            // AE2等のmod向き補正: NBT内の向きデータを回転済みBlockStateに合わせる
-            fixOrientationNbt(restored, targetState);
-
-            // vanilla方式: loadWithComponents で完全復元
-            be.loadWithComponents(restored, serverLevel.registryAccess());
+            read(be, pos, nbt, targetState, serverLevel);
             be.setChanged();
             // sendBlockUpdated は呼び出し元で実行（二重送信を回避）
         } catch (Exception e) {
             AdvancedSchematicCannon.LOGGER.debug("Failed to restore BE data at {}: {}", pos, e.getMessage());
+        }
+    }
+
+    private void read(BlockEntity be, BlockPos pos, CompoundTag nbt, BlockState targetState, ServerLevel serverLevel) {
+        CompoundTag restored = nbt.copy();
+        // 位置情報を現在の設置先に更新
+        restored.putInt("x", pos.getX());
+        restored.putInt("y", pos.getY());
+        restored.putInt("z", pos.getZ());
+
+        // AE2等のmod向き補正: NBT内の向きデータを回転済みBlockStateに合わせる
+        fixOrientationNbt(restored, targetState);
+
+        // vanilla方式: loadWithComponents で完全復元
+        be.loadWithComponents(restored, serverLevel.registryAccess());
+    }
+
+    /**
+     * Tells a block that it has been set down, as Create's cannon tells every block; here only one that has more to do
+     * then. What others do when a player places them would undo what the schematic has for them: a door sets its upper
+     * half, a toolbox takes over what is in its item.
+     */
+    private void setDown(ServerLevel serverLevel, BlockPos pos, BlockState placed) {
+        if (!CreateBridge.finishesItself(placed)) return;
+        try {
+            placed.getBlock().setPlacedBy(serverLevel, pos, placed, null, getItemForBlock(placed));
+        } catch (Exception e) {
+            AdvancedSchematicCannon.LOGGER.warn("{} at {} did not finish itself", placed, pos, e);
         }
     }
 
@@ -823,8 +875,10 @@ public class EMCSchematicCannonBlockEntity extends BlockEntity implements MenuPr
         updateAimAngles(defaultYaw, 40f);
     }
 
-    private void updateSummaryCount(BlockState targetState, @Nullable CompoundTag nbt) {
-        if (targetState.isAir()) return;
+    private void updateSummaryCount(BlockState targetState, @Nullable CompoundTag nbt, CellCost cost) {
+        cost.items().forEach((item, n) -> blockSummary.computeIfPresent(
+                BuiltInRegistries.ITEM.getKey(item).toString(), (k, v) -> v > n ? v - n : null));
+        if (targetState.isAir() || cost.kind() != CannonCost.Kind.OWN_ITEM) return;
         String regName = BuiltInRegistries.BLOCK.getKey(targetState.getBlock()).toString();
 
         // AE2 cable_bus: 個別アイテムのカウントを減らす
@@ -1344,12 +1398,7 @@ public class EMCSchematicCannonBlockEntity extends BlockEntity implements MenuPr
 
     /** 水平方向を反転させる（UP/DOWNは変更しない） */
     private static Direction mirrorFacingDirection(Direction dir, Mirror mirror) {
-        if (dir.getAxis() == Direction.Axis.Y) return dir;
-        return switch (mirror) {
-            case FRONT_BACK -> dir.getAxis() == Direction.Axis.Z ? dir.getOpposite() : dir;
-            case LEFT_RIGHT -> dir.getAxis() == Direction.Axis.X ? dir.getOpposite() : dir;
-            default -> dir;
-        };
+        return mirror.mirror(dir);
     }
 
     private List<BlockPlacement> parseStructureNbt(CompoundTag nbt, BlockPos anchor,
@@ -1436,6 +1485,7 @@ public class EMCSchematicCannonBlockEntity extends BlockEntity implements MenuPr
             // AE2 cable_bus等: NBT内の方向キーを回転/反転に合わせてリマップ
             if (blockNbt != null && (rotation != Rotation.NONE || mirror != Mirror.NONE)) {
                 blockNbt = rotateDirectionalNbt(blockNbt, rotation, mirror);
+                blockNbt = turned(new BlockPlacement(absolutePos, blockState, blockNbt), rotation, mirror);
             }
 
             result.add(new BlockPlacement(absolutePos, blockState, blockNbt));
@@ -1444,6 +1494,34 @@ public class EMCSchematicCannonBlockEntity extends BlockEntity implements MenuPr
         AdvancedSchematicCannon.LOGGER.info("Parsed {} blocks from schematic (rotation={}, mirror={})",
                 result.size(), rotation, mirror);
         return result;
+    }
+
+    /**
+     * What a cell's block entity holds, turned as the cell is. The positions and directions in there only the block
+     * entity knows, so it turns them itself: a copy of it that is not in the world, as in Create's cannon. One that
+     * stands there already can keep what it has (a catenary mast does), and would turn again each time the schematic is
+     * built over itself.
+     */
+    private CompoundTag turned(BlockPlacement cell, Rotation rotation, Mirror mirror) {
+        if (!(level instanceof ServerLevel serverLevel) || !CreateBridge.turns(cell.state())) return cell.nbt();
+        BlockEntity be = unplaced(serverLevel, cell);
+        CompoundTag turned = be == null ? null : CreateBridge.turned(be, rotation, mirror);
+        return turned == null ? cell.nbt() : turned;
+    }
+
+    /** A job saved before 2026-12-25 holds its block entities as they are in the schematic, and is not priced yet. */
+    private void turnOldJob() {
+        if (fillerJob || pendingPlacements.isEmpty()) return;
+        ItemStack schematic = itemHandler.getStackInSlot(SLOT_SCHEMATIC);
+        Rotation rotation = getSchematicRotation(schematic);
+        Mirror mirror = getSchematicMirror(schematic);
+        List<BlockPlacement> cells = new ArrayList<>(pendingPlacements);
+        if (rotation != Rotation.NONE || mirror != Mirror.NONE) {
+            cells.replaceAll(p -> p.nbt() == null ? p : new BlockPlacement(p.pos(), p.state(), turned(p, rotation, mirror)));
+        }
+        queue(cells);
+        setChanged();
+        syncToClient();
     }
 
     /**
@@ -1582,6 +1660,155 @@ public class EMCSchematicCannonBlockEntity extends BlockEntity implements MenuPr
 
     private void updateCachedEmc(ServerPlayer player) {
         cachedPlayerEmc = com.example.advancedschematicannon.integration.ProjectEBridge.getPlayerEmc(player);
+    }
+
+    // ===== What a cell costs (CannonCost) =====
+
+    /** What a cell costs, and for all but {@link CannonCost.Kind#OWN_ITEM} how many of what. */
+    private record CellCost(CannonCost.Kind kind, Map<Item, Integer> items) {
+        private static final CellCost OWN_ITEM = new CellCost(CannonCost.Kind.OWN_ITEM, Map.of());
+    }
+
+    // The cell that was asked for last. One that waits for its material is asked for again every tick, and what breaking
+    // it gives can be a matter of luck: it must not get cheaper by waiting.
+    private BlockPlacement pricedCell;
+    private CellCost pricedCost;
+
+    private CellCost costOf(BlockPlacement cell) {
+        if (cell != pricedCell) {
+            pricedCost = price(cell);
+            pricedCell = cell;
+        }
+        return pricedCost;
+    }
+
+    private CellCost price(BlockPlacement cell) {
+        BlockState target = cell.state();
+        // A filler sets what it takes as blocks, and of an AE2 cable bus the tick pays part by part.
+        if (fillerJob || target.isAir() || !(level instanceof ServerLevel serverLevel)
+                || CABLE_BUS_ID.equals(BuiltInRegistries.BLOCK.getKey(target.getBlock()))) {
+            return CellCost.OWN_ITEM;
+        }
+        BlockEntity be = unplaced(serverLevel, cell);
+        CreateBridge.Cost cost = CreateBridge.cost(target, be);
+        if (cost == null) return CellCost.OWN_ITEM;
+        ItemStack own = getItemForBlock(target);
+        Map<Item, Integer> drops = cost.items() == null && own.isEmpty() ? drops(serverLevel, cell, be) : Map.of();
+        boolean part = be != null && drops.isEmpty() && holdsData(cell.nbt()) && CreateBridge.isPart(be);
+        CannonCost.Kind kind = CannonCost.kind(cost.items() != null, cost.refused(), !own.isEmpty(), part);
+        Map<Item, Integer> items = switch (kind) {
+            case LISTED -> cost.items();
+            case DROPS -> drops;
+            case OWN_ITEM, LEFT_OUT -> Map.of();
+        };
+        return items.equals(Map.of(own.getItem(), 1)) ? CellCost.OWN_ITEM : new CellCost(kind, items);
+    }
+
+    /** The block entity that a cell will get, not in the world: what the cell costs can depend on what it holds. */
+    @Nullable
+    private BlockEntity unplaced(ServerLevel serverLevel, BlockPlacement cell) {
+        if (!(cell.state().getBlock() instanceof EntityBlock block)) return null;
+        try {
+            BlockEntity be = block.newBlockEntity(cell.pos(), cell.state());
+            if (be == null) return null;
+            if (cell.nbt() != null) read(be, cell.pos(), cell.nbt(), cell.state(), serverLevel);
+            be.setLevel(serverLevel);
+            return be;
+        } catch (Exception e) {
+            AdvancedSchematicCannon.LOGGER.debug("No block entity to price {} with: {}", cell.state(), e.getMessage());
+            return null;
+        }
+    }
+
+    /** Whether a schematic holds more for a block entity than that there is one. */
+    private static boolean holdsData(@Nullable CompoundTag nbt) {
+        return nbt != null && !Set.of("id", "x", "y", "z").containsAll(nbt.getAllKeys());
+    }
+
+    /** What breaking a cell by hand gives. */
+    private static Map<Item, Integer> drops(ServerLevel serverLevel, BlockPlacement cell, @Nullable BlockEntity be) {
+        Map<Item, Integer> items = new LinkedHashMap<>();
+        try {
+            for (ItemStack stack : Block.getDrops(cell.state(), serverLevel, cell.pos(), be)) {
+                if (!stack.isEmpty()) items.merge(stack.getItem(), stack.getCount(), Integer::sum);
+            }
+        } catch (Exception e) {
+            AdvancedSchematicCannon.LOGGER.debug("What {} drops is not known: {}", cell.state(), e.getMessage());
+        }
+        return items;
+    }
+
+    /**
+     * Takes all that a cell costs, or nothing, and then returns the first item there is not enough of. A cell that waits
+     * asks every tick, so what the places say they have is only counted at first. Two of them can mean the same items
+     * (AE2 reads the chest beside the cannon through a storage bus): when it is taken, each is asked for what has not
+     * come yet, and all of it goes back when that is not enough.
+     */
+    @Nullable
+    private Item pay(Map<Item, Integer> cost, ServerPlayer owner) {
+        ToLongFunction<Item> emcEach = item -> isUseEmc() ? getEmcValue(new ItemStack(item)) : 0L;
+        long emcThere = Math.max(internalEmcBuffer, cachedPlayerEmc);
+        CannonCost.Rest<Item> rest = CannonCost.take(cost, (item, count) -> takeFromInventory(item, count, null),
+                (item, count) -> takeFromAE2(item, count, null), emcEach, emcThere);
+        if (rest.missing() != null) return rest.missing();
+        List<ItemStack> taken = new ArrayList<>();
+        rest = CannonCost.take(cost, (item, count) -> takeFromInventory(item, count, taken),
+                (item, count) -> takeFromAE2(item, count, taken), emcEach, emcThere);
+        if (rest.missing() != null) {
+            giveBack(taken);
+            return rest.missing();
+        }
+        if (rest.emc() > 0) {
+            if (internalEmcBuffer >= rest.emc()) {
+                internalEmcBuffer -= rest.emc();
+            } else if (!consumeEmc(owner, rest.emc())) {
+                giveBack(taken);
+                return cost.keySet().iterator().next();
+            }
+            totalEmcUsed += rest.emc();
+        }
+        return null;
+    }
+
+    /** Takes so many of an item out of the chests into {@code taken}, or with null only counts; returns how many. */
+    private int takeFromInventory(Item item, int count, @Nullable List<ItemStack> taken) {
+        int got = 0;
+        for (IItemHandler handler : cachedInventoryHandlers) {
+            for (int slot = 0; slot < handler.getSlots() && got < count; slot++) {
+                ItemStack there = handler.getStackInSlot(slot);
+                if (!there.is(item) || handler.extractItem(slot, 1, true).isEmpty()) continue;
+                if (taken == null) {
+                    got += Math.min(count - got, there.getCount());
+                    continue;
+                }
+                // A slot can hold more than it gives at once (a drawer).
+                ItemStack out;
+                while (got < count && !(out = handler.extractItem(slot, count - got, false)).isEmpty()) {
+                    got += out.getCount();
+                    taken.add(out);
+                }
+            }
+        }
+        return got;
+    }
+
+    /** The same out of AE2. */
+    private int takeFromAE2(Item item, int count, @Nullable List<ItemStack> taken) {
+        if (count == 0 || !ae2Available || storageMode == StorageMode.CHEST_ONLY) return 0;
+        int got = AE2Integration.extractItems(ae2GridNodeManager, new ItemStack(item), count, taken == null, level, worldPosition);
+        if (got > 0 && taken != null) taken.add(new ItemStack(item, got));
+        return got;
+    }
+
+    private void giveBack(List<ItemStack> taken) {
+        for (ItemStack stack : taken) {
+            for (IItemHandler handler : cachedInventoryHandlers) stack = ItemHandlerHelper.insertItem(handler, stack, false);
+            // One at a time: of a whole stack AE2 is also said to have taken it when only a part has fitted.
+            while (!stack.isEmpty() && tryInsertToAE2(stack.copyWithCount(1))) stack.shrink(1);
+            if (!stack.isEmpty()) {
+                Containers.dropItemStack(level, worldPosition.getX(), worldPosition.getY(), worldPosition.getZ(), stack);
+            }
+        }
     }
 
     // ===== 隣接チェスト連携 =====
@@ -1746,6 +1973,12 @@ public class EMCSchematicCannonBlockEntity extends BlockEntity implements MenuPr
         } catch (Exception | NoClassDefFoundError e) {
             AdvancedSchematicCannon.LOGGER.warn("[AE2 autocraft] tryRequestAutoCraft exception", e);
         }
+    }
+
+    /** The same for one of the items of a cell that costs several. */
+    private void tryRequestAutoCraft(Item item, long amount) {
+        if (!ae2Available || storageMode == StorageMode.CHEST_ONLY) return;
+        AE2Integration.tryAutoCraft(ae2GridNodeManager, new ItemStack(item), level, worldPosition, amount);
     }
 
     private long countPendingCraftAmount(BlockState blockState) {
@@ -2265,8 +2498,6 @@ public class EMCSchematicCannonBlockEntity extends BlockEntity implements MenuPr
 
     /** Loads a job's placements; {@code fillerJob} says whether a filler module generated them (else a schematic). */
     public void loadPlacements(List<BlockPlacement> placements, boolean fillerJob) {
-        pendingPlacements.clear();
-        pendingPlacements.addAll(placements);
         this.fillerJob = fillerJob;
         totalBlocks = placements.size();
         placedBlocks = 0;
@@ -2287,8 +2518,23 @@ public class EMCSchematicCannonBlockEntity extends BlockEntity implements MenuPr
             fillerPos2 = new BlockPos(maxX, maxY, maxZ);
         }
 
+        queue(placements);
+
+        setChanged();
+        syncToClient();
+    }
+
+    /** Takes in the cells that are still to be set, and lists what they cost. */
+    private void queue(List<BlockPlacement> placements) {
+        pendingPlacements.clear();
         blockSummary.clear();
+        List<BlockPlacement> rest = new ArrayList<>();
         for (BlockPlacement p : placements) {
+            CellCost cost = costOf(p);
+            // Room for what is left out comes first: what it belongs to needs it as soon as it has been set (setDown).
+            (cost.kind() == CannonCost.Kind.LEFT_OUT ? pendingPlacements : rest).add(p);
+            cost.items().forEach((item, n) -> blockSummary.merge(BuiltInRegistries.ITEM.getKey(item).toString(), n, Integer::sum));
+            if (cost.kind() != CannonCost.Kind.OWN_ITEM) continue;
             if (p.state().isAir()) continue; // 空気はサマリーに含めない
             String regName = BuiltInRegistries.BLOCK.getKey(p.state().getBlock()).toString();
 
@@ -2305,9 +2551,7 @@ public class EMCSchematicCannonBlockEntity extends BlockEntity implements MenuPr
 
             blockSummary.merge(regName, 1, Integer::sum);
         }
-
-        setChanged();
-        syncToClient();
+        pendingPlacements.addAll(rest);
     }
 
     // ===== 設定 =====
@@ -2508,6 +2752,7 @@ public class EMCSchematicCannonBlockEntity extends BlockEntity implements MenuPr
             placementList.add(pt);
         }
         tag.put("Placements", placementList);
+        tag.putBoolean("PlacementsTurned", placementsTurned);
     }
 
     @Override
@@ -2610,6 +2855,7 @@ public class EMCSchematicCannonBlockEntity extends BlockEntity implements MenuPr
 
         // 通常モードのプレースメント復元
         pendingPlacements.clear();
+        placementsTurned = tag.getBoolean("PlacementsTurned");
         if (tag.contains("Placements")) {
             ListTag list = tag.getList("Placements", Tag.TAG_COMPOUND);
             for (int i = 0; i < list.size(); i++) {
