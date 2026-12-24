@@ -295,11 +295,18 @@ public class EMCSchematicCannonScreenV2 extends JsonLayoutScreen<EMCSchematicCan
                 "gui.advancedschematicannon.remaining", remaining).getString();
     }
 
+    /** The red line under the status: the block a job waits for, or what a schematic nobody has placed needs. */
     private String missingText() {
         String missing = missingBlockName();
-        if (missing == null) return "";
-        return Component.translatable("gui.advancedschematicannon.missing")
-                .getString() + " " + missing;
+        if (missing != null) {
+            return Component.translatable("gui.advancedschematicannon.missing")
+                    .getString() + " " + missing;
+        }
+        EMCSchematicCannonBlockEntity be = menu.getBlockEntity();
+        if (!canStop() && be != null && be.hasUnplacedSchematic()) {
+            return Component.translatable("gui.advancedschematicannon.schematic_unplaced").getString();
+        }
+        return "";
     }
 
     private String feLabel() {

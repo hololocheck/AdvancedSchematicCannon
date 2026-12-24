@@ -15,6 +15,7 @@
     "gui.advancedschematicannon.stop": "停止",
     "gui.advancedschematicannon.remaining": "残り: %d ブロック",
     "gui.advancedschematicannon.missing": "不足ブロック:",
+    "gui.advancedschematicannon.schematic_unplaced": "先に概略図を手に持って、建てる位置を決めてください",
     "gui.advancedschematicannon.settings": "設定",
     "gui.advancedschematicannon.emc_toggle": "EMC使用",
     "gui.advancedschematicannon.speed": "速度",

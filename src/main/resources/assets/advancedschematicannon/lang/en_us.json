@@ -15,6 +15,7 @@
     "gui.advancedschematicannon.stop": "Stop",
     "gui.advancedschematicannon.remaining": "Remaining: %d blocks",
     "gui.advancedschematicannon.missing": "Missing:",
+    "gui.advancedschematicannon.schematic_unplaced": "Hold the schematic and set where to build first",
     "gui.advancedschematicannon.settings": "Settings",
     "gui.advancedschematicannon.emc_toggle": "EMC Usage",
     "gui.advancedschematicannon.speed": "Speed",

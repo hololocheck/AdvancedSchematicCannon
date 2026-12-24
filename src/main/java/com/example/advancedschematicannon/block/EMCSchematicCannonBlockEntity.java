@@ -1138,12 +1138,35 @@ public class EMCSchematicCannonBlockEntity extends BlockEntity implements MenuPr
             }
 
             loadPlacements(placements, false);
+            if (hasUnplacedSchematic()) dropPlacements();
             return true;
 
         } catch (Exception e) {
             AdvancedSchematicCannon.LOGGER.error("Failed to parse schematic", e);
             return false;
         }
+    }
+
+    /**
+     * Whether the slot holds a Create schematic nobody has placed, as Create's own cannon asks it: the flag, not the
+     * anchor. A new schematic carries the anchor 0, 0, 0 until it is placed; one placed at 0, 0, 0 on purpose carries
+     * the same anchor and is placed. One without a file, as a finished job hands back, has nothing to place and is
+     * not one. The server refuses a start on an unplaced one, the screen says why.
+     */
+    public boolean hasUnplacedSchematic() {
+        ItemStack schematic = itemHandler.getStackInSlot(SLOT_SCHEMATIC);
+        return isSchematicItem(schematic) && getSchematicFileName(schematic) != null
+                && !schematic.getOrDefault(com.simibubi.create.AllDataComponents.SCHEMATIC_DEPLOYED, false);
+    }
+
+    /**
+     * An unplaced schematic's placements, and the preview box round them, lie at the world's origin: neither is kept.
+     * The block list and its total need no place and stay.
+     */
+    private void dropPlacements() {
+        pendingPlacements.clear();
+        fillerPos1 = null;
+        fillerPos2 = null;
     }
 
     @Nullable
@@ -2026,6 +2049,13 @@ public class EMCSchematicCannonBlockEntity extends BlockEntity implements MenuPr
                 }
             }
         } else {
+            if (hasUnplacedSchematic()) {
+                AdvancedSchematicCannon.LOGGER.warn("Start refused: the schematic is not placed (pos={})", getBlockPos());
+                state = State.ERROR;
+                setChanged();
+                syncToClient();
+                return;
+            }
             if (pendingPlacements.isEmpty()) {
                 if (!parseAndLoadSchematic()) {
                     AdvancedSchematicCannon.LOGGER.warn("Failed to parse schematic or no schematic inserted");
@@ -2866,6 +2896,8 @@ public class EMCSchematicCannonBlockEntity extends BlockEntity implements MenuPr
                 pendingPlacements.add(new BlockPlacement(pos, bs, tileNbt));
             }
         }
+        // A world saved before the cannon asked holds them, and the box. A job that runs or is paused keeps its own.
+        if (state != State.RUNNING && state != State.PAUSED && hasUnplacedSchematic()) dropPlacements();
     }
 
     // ===== MenuProvider =====
