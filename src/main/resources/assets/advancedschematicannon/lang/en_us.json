@@ -122,6 +122,8 @@
     "gui.advancedschematicannon.hint.skip_missing": "When on, blocks with no material are skipped and placing carries on. When off, the cannon waits until the material arrives.",
     "gui.advancedschematicannon.hint.protect_be": "When on, spots that hold a block entity such as a chest are left as they are.",
     "gui.advancedschematicannon.hint.emc": "When on, materials missing from chests and AE2 are paid for with EMC. In Removal Mode, removed blocks that have an EMC value are turned into EMC.",
+    "advancedschematicannon.wiki.group.cannon": "Schematic Cannon",
+    "advancedschematicannon.wiki.group.tools": "Tools",
     "asc.wiki.play.main.list": "The blocks it needs, and how many",
     "asc.wiki.play.main.play": "Start begins placing",
     "asc.wiki.play.main.speed": "More speed, faster progress",

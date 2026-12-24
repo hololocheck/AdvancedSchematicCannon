@@ -122,6 +122,8 @@
     "gui.advancedschematicannon.hint.skip_missing": "開啟後，會跳過缺少材料的方塊並繼續放置。關閉時，會等待材料到齊。",
     "gui.advancedschematicannon.hint.protect_be": "開啟後，箱子等方塊實體所在的位置會保持原樣，不會被替換。",
     "gui.advancedschematicannon.hint.emc": "開啟後，箱子和 AE2 中沒有材料時會使用 EMC 放置。拆除模式下，拆下的方塊中有 EMC 值的會轉換為 EMC。",
+    "advancedschematicannon.wiki.group.cannon": "藍圖加農炮",
+    "advancedschematicannon.wiki.group.tools": "工具",
     "asc.wiki.play.main.list": "所需的方塊及數量",
     "asc.wiki.play.main.play": "按開始按鈕開始放置",
     "asc.wiki.play.main.speed": "速度越高，進度越快",
