@@ -6,40 +6,30 @@ tags: [mode]
 
 # Schematic mode
 
-Prints a Create schematic as-is.
+Builds a Create schematic.
 
 [[TOC]]
 
 ## Replace modes
 
-These decide what happens where something already stands. Click the mode button to reveal the four icons, with two switches to their right ([see below](#switches)).
+Choose what happens to blocks that already stand where it builds. Press the mode button to show them.
 
 ![](bws:advancedschematicannon:wiki/screens/emc-schematic-cannon__options__en_us.png)
 
-| Shown as | Behaviour |
+| Replace mode | What it does |
 |---|---|
-| **Don't replace solid blocks** | Only place into air |
-| **Replace solid with solid** | Replace existing solid blocks with the schematic's solid blocks |
-| **Replace solid with any** | Replace existing solid blocks with whatever the schematic has, air included |
-| **Replace solid with empty** | Break solid blocks that the schematic leaves as air |
+| Don't Replace Solid Blocks | Places only into empty spots and over plants such as grass |
+| Replace Solid with Solid | Places into empty spots, and replaces a solid block only with a solid block |
+| Replace Solid with Any | Replaces everything to match the schematic, and clears blocks where the schematic has air |
+| Replace Solid with Air | Clears blocks where the schematic has air, and places only into empty spots |
 
-The replace mode applies to Schematic mode only: [Filler mode](filler-mode.md) always replaces what stands in its region.
+It starts at Replace Solid with Any.
 
-## The skip and protect switches {#switches}
+## Skip and protect {#switches}
 
-The two switches to the right of the replace icons: the skip icon and the shield icon. Both start off.
-
-| Shown as | Behaviour |
+| Switch | When it is on |
 |---|---|
-| **Skip Missing Blocks** | On: a block whose material cannot be had is skipped and the cannon moves on (a skipped block counts as placed). Off: the cannon waits at that spot for the material |
-| **Protect Block Entities** | On: where a block with a block entity stands, such as a chest or a furnace, it is left as it is. Off: it is overwritten as the replace mode says |
+| Skip Missing Blocks | Blocks without material are skipped. When it is off, the cannon waits for the material |
+| Protect Block Entities | Chests and the like are left where they stand |
 
-The switches show only in the schematic mode's strip, but the cannon keeps the settings, and they act the same way when it runs in the filler mode.
-
-## When a material runs short
-
-While Skip Missing Blocks is off, a missing block does not stop the cannon with an error: it **waits at that spot for the material** and carries on once it arrives (the missing block's name is shown in red in the progress readout below). While it is on, the block is skipped - a block AE2 was asked to craft is skipped too, without waiting for the craft.
-
-## Reading the progress
-
-The status panel shows `placed/total (%)` and `Remaining: N blocks`. If a block is missing its name is shown in red.
+Both work in [Filler Mode](filler-mode.md) too.

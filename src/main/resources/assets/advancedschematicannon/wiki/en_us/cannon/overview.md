@@ -6,60 +6,39 @@ tags: [gui]
 
 # The cannon screen
 
-![](bws:advancedschematicannon:wiki/screens/emc-schematic-cannon__en_us.png)
+Right-click the cannon to open it.
 
-The screen above runs on a sample cannon: a name in the block list, then play, speed, pause, reuse and preview, the owner icon, and stop.
+![](bws:advancedschematicannon:wiki/screens/emc-schematic-cannon__en_us.png)
 
 [[TOC]]
 
-## Layout
+## What is where
 
 | Where | What |
 |---|---|
-| Left | **Block list / material slots** (4 columns x 16 rows) |
-| Top right | Status, progress bar, current mode |
-| Below | Power gauge / storage selector |
-| Below | I/O slots and play, pause, stop |
-| Below | Mode switch / speed |
-| Below | Reuse, preview and EMC toggles |
-| Bottom right | Owner icon |
+| Left | The blocks it needs. In Filler Mode, the material slots |
+| Top right | The status, the progress and the current mode |
+| Right | Power, storage, I/O, start and stop |
+| Bottom right | The owner |
 
-## The grid on the left
+After a pause it goes on from where it was. Stopping clears the progress, and the next start begins again.
 
-In **Schematic mode** it lists the blocks the schematic needs and how many of each. In **Filler mode** the very same grid becomes the **slots you put materials into**.
+## Settings
 
-Scroll the wheel over the grid to move through the list.
-
-## Switching modes
-
-The mode button takes two different inputs.
-
-- **Hover and scroll** — switch between Schematic mode and Filler mode
-- **Click** — the options for the current mode appear directly below the button
-
-Those options are the four [replace modes](schematic-mode.md) in Schematic mode, or the seven [filler modules](filler-mode.md) in Filler mode.
-
-## Speed
-
-**Speed** is how many blocks are placed per tick, from **1 to 256**. Hover the value and scroll to change it. Higher values build faster but draw more power.
-
-## Toggles
-
-| Name | Effect |
+| Item | What it does |
 |---|---|
-| **Reuse** | Keeps the schematic after the build finishes instead of consuming it |
-| **Preview** | Draws the build area outline in the world |
-| **Use EMC** | EMC Schematic Cannon only. Spends EMC to place blocks |
+| Mode | The wheel switches between [Schematic Mode](schematic-mode.md) and [Filler Mode](filler-mode.md). A click opens the settings of the mode |
+| Speed | Blocks placed per tick, 1 to 256 with the wheel. Faster takes more power |
+| [Storage](storage.md) | Where the materials come from |
+| Reuse | Keeps the schematic after the build |
+| Preview | Shows a frame around the build in the world |
+| [EMC Usage](storage.md) | Uses EMC for missing materials (EMC Schematic Cannon) |
 
-## Owner icon
+## Who may use it
 
-The player face at the bottom right is whoever placed this cannon — its **owner**. Opening the screen or starting a build does not change the owner. A cannon with no owner on record (placed by an earlier version and never opened, or placed by a Create deployer) goes to the first player who opens it.
+Whoever places the cannon is its owner. The owner and operators switch between public (green) and private (red) by pressing the face icon at the bottom right.
 
-**The border colour is the permission.**
+- **Public**: anyone can open the screen and change the settings.
+- **Private**: only the owner and operators can open the screen.
 
-- **Green = public** — anyone can open the screen and change the settings
-- **Red = private** — only the owner and operators can open it; anyone else is turned away with the owner's name
-
-Either way, **only the owner and operators can start, pause or stop** a build. A build advances only while the owner is on the server, and when it spends EMC it spends the owner's.
-
-Click it to switch, but **only the owner and operators can do so**.
+Only the owner and operators can start, pause and stop it, public or private. It builds only while the owner is on the server.

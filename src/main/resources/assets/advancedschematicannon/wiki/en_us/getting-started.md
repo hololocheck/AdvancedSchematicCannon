@@ -9,29 +9,11 @@ tags: [tutorial]
 ```embed:item id=advancedschematicannon:enhanced_schematic_cannon size=48 label=true
 ```
 
-[[TOC]]
+1. Place the cannon and connect an FE cable or a generator. An AE2 cable gives it both power and the materials in AE2.
+2. Right-click the cannon and put a Create schematic into the schematic slot under **I/O**.
+3. Choose [where the materials come from](cannon/storage.md) with **Storage**, and have them ready there.
+4. Press the start button.
 
-## 1. Place the cannon and give it power
+When a material is short, the cannon waits at that block and shows its name under **Missing**. It goes on once the material is there.
 
-The cannon runs on **FE**, with an internal buffer of **100,000 FE**. Attach any FE cable or generator next to it. If you connect an AE2 cable, that single connection provides **both power and access to the ME network**.
-
-## 2. Insert a schematic
-
-Right-click the cannon to open its screen and put a Create schematic into the left slot of the **I/O** row.
-
-## 3. Line up materials
-
-Choose where materials come from with the **Storage** control on the right.
-
-- **From AE2 & Chests** — search both
-- **From AE2 Only** — the ME network only
-- **From Chests Only** — adjacent containers only
-
-## 4. Start
-
-Press the **play button** to begin. Pause and stop sit on the same row.
-
-Progress, remaining block count and any missing block are shown in the **status panel** at the top of the screen.
-
-> [!NOTE]
-> If materials run out the status becomes **Error** and the missing block is named. When connected to AE2 the cannon will [request autocrafting](cannon/storage.md).
+Placing a block takes 500 FE. The cannon stores up to 100,000 FE.

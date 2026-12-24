@@ -4,9 +4,9 @@ id: index
 tags: [overview]
 ---
 
-# Advanced Schematic Cannon Wiki
+# Advanced Schematic Cannon
 
-Createの概略図砲を拡張した建築支援Modです。FEで施工し、AE2の資材供給や、ProjectEのEMCと連携できます。概略図を使う施工に加え、範囲を指定するフィラーモードも利用できます。
+ブロックを自動で置く砲を追加する mod です。Create の概略図のとおりに建てたり、範囲を決めて埋めたり消したりできます。
 
 [[TOC]]
 
@@ -14,13 +14,18 @@ Createの概略図砲を拡張した建築支援Modです。FEで施工し、AE2
 
 | 名前 | 役割 |
 |---|---|
-| 強化型概略図砲 | FEで動く建築用の砲 |
-| EMC概略図砲 | ProjectE導入時に追加されるEMC対応版 |
-| フレームブロック | 空中設置杖で置く透明な足場 |
-| [範囲指定ボード](tools/range-board.md) | フィラーモードの範囲を指定 |
-| [空中設置杖](tools/air-placement-wand.md) | FEを使って足場を設置 |
+| 強化型概略図砲 | FE で動く砲 |
+| EMC概略図砲 | EMC も使える砲。ProjectE を入れているときだけ追加される |
+| [範囲指定ボード](tools/range-board.md) | フィラーモードの範囲を決める |
+| [空中設置杖](tools/air-placement-wand.md) | 空中に足場を置く |
+| フレームブロック | 空中設置杖で置く、透明な足場 |
 
-> [!NOTE]
-> EMC概略図砲は、ProjectEを導入している場合だけ登録されます。未導入時にレシピやクリエイティブタブへ表示されないのは、想定した動作です。
+## 使い方のページ
 
-初めて使う場合は「[はじめに](getting-started.md)」から、画面の操作は「[砲の画面](cannon/overview.md)」からご覧ください。続けて「[概略図モード](cannon/schematic-mode.md)」「[フィラーモード](cannon/filler-mode.md)」「[材料の供給とEMC](cannon/storage.md)」で設定を確認できます。
+| ページ | 内容 |
+|---|---|
+| [はじめに](getting-started.md) | 砲を置いて建て始めるまで |
+| [砲の画面](cannon/overview.md) | 速度・再利用・公開などの設定 |
+| [概略図モード](cannon/schematic-mode.md) | 概略図のとおりに建てる |
+| [フィラーモード](cannon/filler-mode.md) | 範囲を埋める・消す・回収する |
+| [材料の供給とEMC](cannon/storage.md) | 材料の取り出し元、AE2、ProjectE |

@@ -9,28 +9,20 @@ tags: [tool, item]
 ```embed:item id=advancedschematicannon:air_placement_wand size=48 label=true
 ```
 
-Spends FE to place **Frame Blocks** in mid-air, for scaffolding or temporary supports.
+Places Frame Blocks in the air, using FE.
 
-[[TOC]]
-
-## Controls
-
-| Input | Effect |
+| Input | What it does |
 |---|---|
-| **Right click** | Place a Frame Block where you are looking |
-| **Shift + right click** | Remove every block placed with this wand |
-| **Shift + scroll** | Adjust the placement distance (**1 to 15 blocks**) |
-| **Shift + middle click** | Reset the placement distance to its default |
+| Right-click | Places a Frame Block where you look |
+| Shift + right-click | Removes every Frame Block this wand placed |
+| Shift + wheel | Sets the distance, 1 to 15 blocks |
+| Shift + middle click | Sets the distance back to 5 blocks |
 
-While the wand is held, a **white outline** marks the target position. No outline is shown when the target is not air.
+A white frame shows where a block can go.
 
-## Energy
-
-The remaining charge is on the item tooltip as `Energy: n / max FE`. When it runs out the wand reports that energy is insufficient and places nothing.
-
-## Frame Block
+A block takes 1,000 FE, and the wand stores up to 400,000 FE. In creative it uses no FE.
 
 ```embed:item id=advancedschematicannon:frame_block size=48 label=true
 ```
 
-The scaffolding block this wand places. Because **Shift + right click removes them all at once**, you can put them up while building and clear them away when you are done.
+Frame Blocks are see-through scaffolding for use while you build.

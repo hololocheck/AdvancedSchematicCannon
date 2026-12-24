@@ -6,27 +6,26 @@ tags: [overview]
 
 # Advanced Schematic Cannon
 
-A building mod built on Create's Schematicannon, adding **FE power**, **AE2 ME storage integration** and **ProjectE EMC**. Besides printing a schematic as-is, it has a **Filler mode** that fills or clears a region you mark out.
+Adds a cannon that places blocks for you. It builds a Create schematic, or fills and clears a range you choose.
 
 [[TOC]]
 
-## What's included
+## What it adds
 
-| | Name | Summary |
-|---|---|---|
-| Block | **Enhanced Schematic Cannon** | The main block. Always available |
-| Block | **EMC Schematic Cannon** | Upgraded variant, added **only when ProjectE is installed** |
-| Block | **Frame Block** | Scaffolding placed by the Air Placement Wand |
-| Item | **Range Board** | Marks the region used by Filler mode |
-| Item | **Air Placement Wand** | Spends FE to place Frame Blocks in mid-air |
+| Name | What it does |
+|---|---|
+| Enhanced Schematic Cannon | The cannon. It runs on FE |
+| EMC Schematic Cannon | A cannon that can use EMC too. Added only when ProjectE is installed |
+| [Range Board](tools/range-board.md) | Sets the range of Filler Mode |
+| [Air Placement Wand](tools/air-placement-wand.md) | Places scaffolding in the air |
+| Frame Block | The see-through scaffolding the wand places |
 
-> [!NOTE]
-> **Without ProjectE, the EMC Schematic Cannon appears in neither recipes nor the creative tab.** Its registration itself is conditional, so this is not a bug.
+## Pages
 
-## Reading order
-
-1. [Getting started](getting-started.md) — up to your first build
-2. [The cannon screen](cannon/overview.md) — what each part does
-3. [Schematic mode](cannon/schematic-mode.md) / [Filler mode](cannon/filler-mode.md)
-4. [Materials and EMC](cannon/storage.md)
-5. [Range Board](tools/range-board.md) / [Air Placement Wand](tools/air-placement-wand.md)
+| Page | What it covers |
+|---|---|
+| [Getting started](getting-started.md) | From placing the cannon to building |
+| [The cannon screen](cannon/overview.md) | Speed, reuse, access and other settings |
+| [Schematic mode](cannon/schematic-mode.md) | Building a schematic |
+| [Filler mode](cannon/filler-mode.md) | Filling, clearing and collecting a range |
+| [Materials and EMC](cannon/storage.md) | Where the materials come from, AE2 and ProjectE |
