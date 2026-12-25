@@ -21,11 +21,11 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * schematic before it, and a start built that one.
  *
  * <p>This repo's unit-test classpath has no Minecraft (see CannonOwnershipTest), so the block entity cannot run here.
- * What is held, read from the source: reading a schematic forgets first, before anything can fail; a changed slot is read
- * in every state but a running or paused job's, whose change waits for the job's end, and forgets for whatever is not a
- * schematic too; a start reads a slot that changed since the last tick; and a world saved with a slot not read since its
- * change, or before the cannon forgot, is read again. Not held here: what the world and the screen then show - the real
- * client's.
+ * What is held, read from the source: reading a schematic forgets first, before anything can fail; a changed slot is
+ * marked, and read in every state but a running or paused job's, whose change waits for the job's end; it forgets for
+ * whatever is not a schematic too, and a range board then shows its own box; a start reads a slot that changed since the
+ * last tick; and a world saved with a slot not read since its change, or before the cannon forgot, is read again. Not
+ * held here: what the world and the screen then show - the real client's.
  */
 class CannonForgetsSchematicTest {
 
@@ -35,11 +35,13 @@ class CannonForgetsSchematicTest {
     private static final String FORGET = "private void forgetLoaded(";
     private static final String PARSE = "private boolean parseAndLoadSchematic(";
     private static final String READ = "private void readChangedSlot(";
+    private static final String MARK = "protected void onContentsChanged(";
     private static final String TICK = "public void serverTick(";
     private static final String START = "public void startPlacement(";
     private static final String SAVE = "protected void saveAdditional(";
     private static final String LOAD = "protected void loadAdditional(";
 
+    private static final String BOARD = "com.example.advancedschematicannon.item.RangeBoardItem.";
     private static final String ASKS = "if (!tag.getBoolean(\"SlotRead\")) schematicSlotChanged = true;";
 
     /** Everything a read fills in, and the state a slot that was emptied ends in; then it is saved and shown. */
@@ -63,6 +65,7 @@ class CannonForgetsSchematicTest {
     @Test
     @DisplayName("a changed slot is read whatever the state, once no job runs or is paused, and what is no schematic forgets too")
     void aChangedSlotIsRead() throws IOException {
+        assertNull(problem(MARK, body(code(), MARK)));
         assertNull(problem(READ, body(code(), READ)));
         assertNull(problem(TICK, body(code(), TICK)));
     }
@@ -102,6 +105,11 @@ class CannonForgetsSchematicTest {
                 new Mutant("a paused job's slot is read", READ, " || state == State.PAUSED", ""),
                 new Mutant("a running job's slot is read", READ, " || state == State.RUNNING", ""),
                 new Mutant("a range board keeps what was before it", READ, "forgetLoaded();", ""),
+                new Mutant("a range board's first corner is not read", READ, "fillerPos1 = " + BOARD + "getPos1(schematicStack);", ""),
+                new Mutant("a range board's second corner is not read", READ, "fillerPos2 = " + BOARD + "getPos2(schematicStack);", ""),
+                new Mutant("a range board's box is not shown", READ, "syncToClient();", ""),
+                new Mutant("a changed slot is not marked", MARK, "schematicSlotChanged = true;", ""),
+                new Mutant("another slot is marked", MARK, "slot == SLOT_SCHEMATIC", "slot == SLOT_OUTPUT"),
                 new Mutant("a slot that did not change is read", READ, "!schematicSlotChanged || ", ""),
                 new Mutant("a changed slot is read for ever", READ, "schematicSlotChanged = false;", ""),
                 new Mutant("the tick does not read the slot", TICK, "readChangedSlot();", ""),
@@ -142,7 +150,11 @@ class CannonForgetsSchematicTest {
                     + "schematicSlotChanged = false; "
                     + "ItemStack schematicStack = itemHandler.getStackInSlot(SLOT_SCHEMATIC); "
                     + "if (isSchematicItem(schematicStack)) { parseAndLoadSchematic(); return; } "
-                    + "forgetLoaded(); if (isRangeBoardItem(schematicStack)) {");
+                    + "forgetLoaded(); if (isRangeBoardItem(schematicStack)) { "
+                    + "if (" + BOARD + "hasRange(schematicStack)) { fillerPos1 = " + BOARD + "getPos1(schematicStack); "
+                    + "fillerPos2 = " + BOARD + "getPos2(schematicStack); ")
+                    && body.endsWith("} setChanged(); syncToClient(); } } }");
+            case MARK -> body.endsWith("{ setChanged(); if (slot == SLOT_SCHEMATIC) { schematicSlotChanged = true; } }");
             // A statement of its own, before the tick leaves a cannon that does not run.
             case TICK -> body.contains("} readChangedSlot(); if (")
                     && body.indexOf("readChangedSlot();") < body.indexOf("if (state != State.RUNNING) return;");
