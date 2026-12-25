@@ -33,3 +33,7 @@ It starts at Replace Solid with Any.
 | Protect Block Entities | Chests and the like are left where they stand |
 
 Both work in [Filler Mode](filler-mode.md) too. Set them in Schematic Mode.
+
+## Contents and settings {#contents}
+
+What is inside chests and machines (items, fluids, energy) is not copied. The name of a block is, and so are the settings of a machine, except in some mods.

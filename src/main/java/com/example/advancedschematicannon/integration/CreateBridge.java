@@ -1,18 +1,22 @@
 package com.example.advancedschematicannon.integration;
 
 import com.example.advancedschematicannon.AdvancedSchematicCannon;
+import com.example.advancedschematicannon.block.NeededItem;
 import com.simibubi.create.api.contraption.transformable.MovedBlockTransformerRegistries;
 import com.simibubi.create.api.contraption.transformable.TransformableBlockEntity;
 import com.simibubi.create.api.schematic.requirement.SchematicRequirementRegistries;
 import com.simibubi.create.api.schematic.requirement.SpecialBlockItemRequirement;
+import com.simibubi.create.api.schematic.state.SchematicStateFilter;
+import com.simibubi.create.api.schematic.state.SchematicStateFilterRegistry;
 import com.simibubi.create.content.contraptions.StructureTransform;
 import com.simibubi.create.content.schematics.requirement.ItemRequirement;
+import com.simibubi.create.foundation.utility.BlockHelper;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.nbt.CompoundTag;
-import net.minecraft.world.item.Item;
 import net.minecraft.world.item.Items;
+import net.minecraft.world.level.block.AbstractBannerBlock;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.DoublePlantBlock;
 import net.minecraft.world.level.block.EntityBlock;
@@ -30,12 +34,13 @@ import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
- * What Create's own cannon asks the blocks of a schematic, for this one to ask as well: what a cell costs, how what a
- * block entity holds turns with the schematic, and which blocks finish themselves once they have been set down.
+ * What Create's own cannon asks the blocks of a schematic, for this one to ask as well: what a cell costs, what of its
+ * block entity comes along, how that turns with the schematic, and which blocks finish themselves once they have been
+ * set down.
  *
  * <p>Create's schematic rules are named in this class alone, and every way into it asks first whether there is a Create,
- * as ProjectEBridge does for ProjectE: without one a cell costs its block's own item, or nothing when there is none, and
- * nothing turns.</p>
+ * as ProjectEBridge does for ProjectE: without one a cell costs its block's own item, or nothing when there is none,
+ * nothing turns, and only what {@link com.example.advancedschematicannon.block.CannonKeeps} names comes along.</p>
  */
 public final class CreateBridge {
 
@@ -62,7 +67,7 @@ public final class CreateBridge {
      * @param items   how many of what; null when Create's cannon does not set the cell
      * @param refused that is what the block, its block entity or a mod for them says, not the rule for all without an item
      */
-    public record Cost(@Nullable Map<Item, Integer> items, boolean refused) {
+    public record Cost(@Nullable Map<NeededItem, Integer> items, boolean refused) {
     }
 
     /**
@@ -77,11 +82,13 @@ public final class CreateBridge {
             if (needed.isInvalid()) {
                 return new Cost(null, state.getBlock().asItem() != Items.AIR || namesItsCost(state.getBlock()));
             }
-            Map<Item, Integer> items = new LinkedHashMap<>();
+            Map<NeededItem, Integer> items = new LinkedHashMap<>();
             for (ItemRequirement.StackRequirement need : needed.getRequiredItems()) {
                 // The other usage wears a tool out, which only entities ask for (Super Glue).
                 if (need.usage != ItemRequirement.ItemUseType.CONSUME || need.stack.isEmpty()) continue;
-                items.merge(need.stack.getItem(), need.stack.getCount(), Integer::sum);
+                // Of a banner Create wants one with the pattern on it. Here any will do.
+                boolean certain = need instanceof ItemRequirement.StrictNbtStackRequirement && !(state.getBlock() instanceof AbstractBannerBlock);
+                items.merge(certain ? NeededItem.like(need.stack) : NeededItem.any(need.stack.getItem()), need.stack.getCount(), Integer::sum);
             }
             // Create's cannon asks the lower half of a plant alone, for all of it; this one pays for each half.
             if (state.getBlock() instanceof DoublePlantBlock) items.replaceAll((item, count) -> (count + 1) / 2);
@@ -89,6 +96,35 @@ public final class CreateBridge {
         } catch (Throwable t) {
             report("what costs", state.getBlock(), t);
             return null;
+        }
+    }
+
+    /**
+     * What Create's cannon would set of all that a block entity holds: what a player has set on it, and no item but what
+     * hangs on a placard, which {@link #cost} names. Null when that is nothing.
+     *
+     * @param be as for {@link #cost}, but it knows its level
+     */
+    public static @Nullable CompoundTag safeData(BlockEntity be) {
+        if (!LOADED) return null;
+        try {
+            return BlockHelper.prepareBlockEntityData(be.getLevel(), be.getBlockState(), be);
+        } catch (Throwable t) {
+            report("what comes along with", be.getBlockState().getBlock(), t);
+            return null;
+        }
+    }
+
+    /** A block state that no longer says there is something in the block, where a mod has given Create a rule for that. */
+    public static BlockState emptied(BlockState state) {
+        if (!LOADED) return state;
+        try {
+            SchematicStateFilterRegistry.StateFilter rule = SchematicStateFilterRegistry.REGISTRY.get(state.getBlock());
+            if (rule != null) return rule.filterStates(null, state);
+            return state.getBlock() instanceof SchematicStateFilter block ? block.filterStates(null, state) : state;
+        } catch (Throwable t) {
+            report("what is in", state.getBlock(), t);
+            return state;
         }
     }
 

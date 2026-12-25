@@ -29,20 +29,6 @@ public class AE2Integration {
         }
     }
 
-    /**
-     * ME倉庫からItemStackを引き出す（cable_bus等用）。
-     */
-    public static boolean tryExtractItem(Object gridNodeManager, net.minecraft.world.item.ItemStack needed,
-                                          Level level, BlockPos cannonPos) {
-        if (needed.isEmpty()) return false;
-        try {
-            return tryExtractItemByStackInternal(gridNodeManager, needed, level, cannonPos);
-        } catch (NoClassDefFoundError | Exception e) {
-            AdvancedSchematicCannon.LOGGER.warn("AE2 ItemStack extraction failed: {}", e.getMessage());
-            return false;
-        }
-    }
-
     // ========== 旧API互換（gridNodeManagerのみ） ==========
 
     public static boolean tryExtractItem(Object gridNodeManager, BlockState targetState) {
@@ -80,22 +66,6 @@ public class AE2Integration {
 
         // 2. フォールバック: 隣接AE2ブロックのグリッドを使用
         return tryExtractViaAdjacentGrid(level, cannonPos, targetState);
-    }
-
-    private static boolean tryExtractItemByStackInternal(Object gridNodeManager,
-                                                           net.minecraft.world.item.ItemStack needed,
-                                                           Level level, BlockPos cannonPos) {
-        // 1. キャノン自身のグリッドノードを試す
-        if (gridNodeManager != null) {
-            var grid = getActiveGrid(gridNodeManager);
-            if (grid != null) {
-                var source = getActionSource(gridNodeManager);
-                if (tryExtractFromGridByStack(grid, needed, source)) return true;
-            }
-        }
-
-        // 2. フォールバック: 隣接AE2ブロックのグリッドを使用
-        return tryExtractByStackViaAdjacentGrid(level, cannonPos, needed);
     }
 
     /**
@@ -149,30 +119,6 @@ public class AE2Integration {
             }
         }
         AdvancedSchematicCannon.LOGGER.info("[AE2] No adjacent AE2 grid found for block extraction");
-        return false;
-    }
-
-    private static boolean tryExtractByStackViaAdjacentGrid(Level level, BlockPos cannonPos,
-                                                              net.minecraft.world.item.ItemStack needed) {
-        for (Direction dir : Direction.values()) {
-            BlockPos neighborPos = cannonPos.relative(dir);
-            var host = level.getCapability(
-                    appeng.api.AECapabilities.IN_WORLD_GRID_NODE_HOST, neighborPos);
-            if (host == null) continue;
-
-            var neighborNode = host.getGridNode(dir.getOpposite());
-            if (neighborNode == null) continue;
-
-            var grid = neighborNode.getGrid();
-            if (grid == null) continue;
-
-            var source = appeng.api.networking.security.IActionSource.empty();
-            if (tryExtractFromGridByStack(grid, needed, source)) {
-                AdvancedSchematicCannon.LOGGER.info("[AE2] Extracted ItemStack via adjacent grid at {} ({})",
-                        neighborPos, dir);
-                return true;
-            }
-        }
         return false;
     }
 

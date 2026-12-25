@@ -21,6 +21,7 @@ import com.example.advancedschematicannon.block.EMCSchematicCannonBlockEntity;
 import com.example.advancedschematicannon.block.EMCSchematicCannonBlockEntity.FillerModule;
 import com.example.advancedschematicannon.block.EMCSchematicCannonBlockEntity.ReplaceMode;
 import com.example.advancedschematicannon.block.EMCSchematicCannonBlockEntity.StorageMode;
+import com.example.advancedschematicannon.block.NeededItem;
 import com.example.advancedschematicannon.integration.ProjectEBridge;
 import com.example.advancedschematicannon.network.CannonData;
 import net.minecraft.client.gui.GuiGraphics;
@@ -35,6 +36,7 @@ import net.neoforged.api.distmarker.Dist;
 import net.neoforged.api.distmarker.OnlyIn;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -1265,7 +1267,11 @@ public class EMCSchematicCannonScreenV2 extends JsonLayoutScreen<EMCSchematicCan
         return ((count + GRID_COLS - 1) / GRID_COLS) * CELL;
     }
 
-    private static ItemStack itemFromRegistryName(String registryName) {
+    /** The items whose name in the list says what they are made of (NeededItem.name). The list asks every frame. */
+    private final Map<String, ItemStack> madeItems = new HashMap<>();
+
+    private ItemStack itemFromRegistryName(String registryName) {
+        if (registryName.contains("[")) return madeItems.computeIfAbsent(registryName, this::madeItem);
         try {
             ResourceLocation rl = ResourceLocation.parse(registryName);
             var blockOpt = BuiltInRegistries.BLOCK.getOptional(rl);
@@ -1280,6 +1286,11 @@ public class EMCSchematicCannonScreenV2 extends JsonLayoutScreen<EMCSchematicCan
         } catch (Exception ignored) {
         }
         return ItemStack.EMPTY;
+    }
+
+    private ItemStack madeItem(String name) {
+        NeededItem item = NeededItem.named(name, minecraft.level.registryAccess());
+        return item == null ? ItemStack.EMPTY : item.stack(1);
     }
 
     private static String formatCount(int count) {
