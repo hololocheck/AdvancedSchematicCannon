@@ -652,8 +652,9 @@ public class EMCSchematicCannonBlockEntity extends BlockEntity implements MenuPr
             if (reuseSchematic) {
                 // 再利用ON: 概略図の内容を保持、設置位置データだけクリア
                 // 概略図はスキーマティックスロットに残す
-            } else {
-                // 再利用OFF: 概略図を出力スロットに空で移動
+            } else if (!schematicSlotChanged) {
+                // 再利用OFF: 概略図を出力スロットに空で移動。設置中にスロットへ入れられた物は、この設置の概略図ではない:
+                // 中身を消さずに残し、次の tick に readChangedSlot が読む
                 ItemStack schematic = itemHandler.getStackInSlot(SLOT_SCHEMATIC);
                 if (!schematic.isEmpty()) {
                     ItemStack emptySchematic = new ItemStack(schematic.getItem());

@@ -24,8 +24,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * What is held, read from the source: reading a schematic forgets first, before anything can fail; a changed slot is
  * marked, and read in every state but a running or paused job's, whose change waits for the job's end; it forgets for
  * whatever is not a schematic too, and a range board then shows its own box; a start reads a slot that changed since the
- * last tick; and a world saved with a slot not read since its change, or before the cannon forgot, is read again. Not
- * held here: what the world and the screen then show - the real client's.
+ * last tick; a world saved with a slot not read since its change, or before the cannon forgot, is read again; and a job
+ * that ends without reuse blanks its own schematic alone, not one put into the slot meanwhile. Not held here: what the world and the screen then show - the real client's.
  */
 class CannonForgetsSchematicTest {
 
@@ -42,6 +42,7 @@ class CannonForgetsSchematicTest {
     private static final String LOAD = "protected void loadAdditional(";
 
     private static final String BOARD = "com.example.advancedschematicannon.item.RangeBoardItem.";
+    private static final String BLANKS = "itemHandler.setStackInSlot(SLOT_SCHEMATIC, ItemStack.EMPTY);";
     private static final String ASKS = "if (!tag.getBoolean(\"SlotRead\")) schematicSlotChanged = true;";
 
     /** Everything a read fills in, and the state a slot that was emptied ends in; then it is saved and shown. */
@@ -74,6 +75,12 @@ class CannonForgetsSchematicTest {
     @DisplayName("a start reads a slot that changed since the last tick, before it looks at what is loaded")
     void aStartReadsTheSlot() throws IOException {
         assertNull(problem(START, body(code(), START)));
+    }
+
+    @Test
+    @DisplayName("a job that ends without reuse blanks its own schematic, never one put into the slot during the job")
+    void aJobBlanksItsOwnAlone() throws IOException {
+        assertNull(problem(TICK, body(code(), TICK)));
     }
 
     @Test
@@ -115,6 +122,11 @@ class CannonForgetsSchematicTest {
                 new Mutant("the tick does not read the slot", TICK, "readChangedSlot();", ""),
                 new Mutant("the tick reads it for a job alone", TICK, "readChangedSlot();",
                         "if (state == State.RUNNING) readChangedSlot();"),
+                new Mutant("a schematic put in during the job is blanked", TICK, "else if (!schematicSlotChanged) {", "else {"),
+                new Mutant("only one put in during the job is blanked", TICK, "(!schematicSlotChanged) {", "(schematicSlotChanged) {"),
+                new Mutant("the job's own is not blanked", TICK, BLANKS, ""),
+                new Mutant("the job's own is not handed back", TICK, "itemHandler.setStackInSlot(SLOT_OUTPUT, emptySchematic);", ""),
+                new Mutant("reuse blanks too", TICK, "if (reuseSchematic) { }", "if (reuseSchematic) { " + BLANKS + " }"),
                 new Mutant("a start does not read it", START, "readChangedSlot();", ""),
                 new Mutant("a start reads it for a job too", START,
                         "if (state == State.RUNNING || state == State.PAUSED) return; readChangedSlot();",
@@ -157,7 +169,14 @@ class CannonForgetsSchematicTest {
             case MARK -> body.endsWith("{ setChanged(); if (slot == SLOT_SCHEMATIC) { schematicSlotChanged = true; } }");
             // A statement of its own, before the tick leaves a cannon that does not run.
             case TICK -> body.contains("} readChangedSlot(); if (")
-                    && body.indexOf("readChangedSlot();") < body.indexOf("if (state != State.RUNNING) return;");
+                    && body.indexOf("readChangedSlot();") < body.indexOf("if (state != State.RUNNING) return;")
+                    // The mark still stands at the job's end: a running job does not read the slot.
+                    && body.contains("state = State.FINISHED; currentBlockRegistryName = \"\"; currentTarget = null; "
+                    + "if (reuseSchematic) { } else if (!schematicSlotChanged) { "
+                    + "ItemStack schematic = itemHandler.getStackInSlot(SLOT_SCHEMATIC); if (!schematic.isEmpty()) { "
+                    + "ItemStack emptySchematic = new ItemStack(schematic.getItem()); "
+                    + "itemHandler.setStackInSlot(SLOT_OUTPUT, emptySchematic); " + BLANKS + " } }")
+                    && count(body, BLANKS) == 1;
             case START -> body.contains(
                     "{ if (state == State.RUNNING || state == State.PAUSED) return; readChangedSlot(); if (fillerMode) {");
             case SAVE -> body.contains("tag.putBoolean(\"SlotRead\", !schematicSlotChanged);");
