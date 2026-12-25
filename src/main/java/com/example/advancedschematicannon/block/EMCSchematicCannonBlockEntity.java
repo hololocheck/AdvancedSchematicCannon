@@ -1007,18 +1007,18 @@ public class EMCSchematicCannonBlockEntity extends BlockEntity implements MenuPr
 
     /**
      * Reads the schematic slot after it changed. One click swaps what lies there, and the slot is never seen empty:
-     * whatever lies there now, nothing read from the one before it stays. A job that runs or is paused keeps its own.
+     * whatever lies there now, nothing read from the one before it stays. A job that runs or is paused keeps its own:
+     * what was put there meanwhile is read once the job is over.
      */
     private void readChangedSlot() {
-        if (!schematicSlotChanged) return;
+        if (!schematicSlotChanged || state == State.RUNNING || state == State.PAUSED) return;
         schematicSlotChanged = false;
-        boolean job = hasJob();
         ItemStack schematicStack = itemHandler.getStackInSlot(SLOT_SCHEMATIC);
         if (isSchematicItem(schematicStack)) {
-            if (!job) parseAndLoadSchematic();
+            parseAndLoadSchematic();
             return;
         }
-        if (!job) forgetLoaded();
+        forgetLoaded();
         if (isRangeBoardItem(schematicStack)) {
             // 範囲指定ボード: プレビュー用に範囲を読み取り
             if (com.example.advancedschematicannon.item.RangeBoardItem.hasRange(schematicStack)) {
@@ -1033,11 +1033,6 @@ public class EMCSchematicCannonBlockEntity extends BlockEntity implements MenuPr
                 syncToClient();
             }
         }
-    }
-
-    /** A job that runs or is paused holds its own placements, whatever lies in the slot by now. */
-    private boolean hasJob() {
-        return state == State.RUNNING || state == State.PAUSED;
     }
 
     /** Nothing read from the slot is left: the placements, the block list and its totals, the preview box. */
@@ -2916,9 +2911,9 @@ public class EMCSchematicCannonBlockEntity extends BlockEntity implements MenuPr
                 pendingPlacements.add(new BlockPlacement(pos, bs, tileNbt));
             }
         }
-        // Saved between a swap and its tick, or before the cannon forgot the one before (no such tag): what is loaded can
-        // be another schematic's than the one in the slot. The next tick reads it.
-        if (!hasJob() && !tag.getBoolean("SlotRead")) schematicSlotChanged = true;
+        // Saved between a swap and its reading, or before the cannon forgot the one before (no such tag): what is loaded
+        // can be another schematic's than the one in the slot. The next tick without a job reads it.
+        if (!tag.getBoolean("SlotRead")) schematicSlotChanged = true;
         // A world saved before the cannon asked holds them, and the box. A job that runs or is paused keeps its own.
         if (state != State.RUNNING && state != State.PAUSED && hasUnplacedSchematic()) dropPlacements();
     }

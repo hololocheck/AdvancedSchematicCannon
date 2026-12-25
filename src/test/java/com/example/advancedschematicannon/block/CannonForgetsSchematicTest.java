@@ -22,9 +22,10 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  *
  * <p>This repo's unit-test classpath has no Minecraft (see CannonOwnershipTest), so the block entity cannot run here.
  * What is held, read from the source: reading a schematic forgets first, before anything can fail; a changed slot is read
- * in every state but a running or paused job's, and forgets for whatever is not a schematic too; a start reads a slot
- * that changed since the last tick; and a world saved with a slot not read since its change, or before the cannon forgot,
- * is read again. Not held here: what the world and the screen then show - the real client's.
+ * in every state but a running or paused job's, whose change waits for the job's end, and forgets for whatever is not a
+ * schematic too; a start reads a slot that changed since the last tick; and a world saved with a slot not read since its
+ * change, or before the cannon forgot, is read again. Not held here: what the world and the screen then show - the real
+ * client's.
  */
 class CannonForgetsSchematicTest {
 
@@ -34,13 +35,12 @@ class CannonForgetsSchematicTest {
     private static final String FORGET = "private void forgetLoaded(";
     private static final String PARSE = "private boolean parseAndLoadSchematic(";
     private static final String READ = "private void readChangedSlot(";
-    private static final String JOB = "private boolean hasJob(";
     private static final String TICK = "public void serverTick(";
     private static final String START = "public void startPlacement(";
     private static final String SAVE = "protected void saveAdditional(";
     private static final String LOAD = "protected void loadAdditional(";
 
-    private static final String ASKS = "if (!hasJob() && !tag.getBoolean(\"SlotRead\")) schematicSlotChanged = true;";
+    private static final String ASKS = "if (!tag.getBoolean(\"SlotRead\")) schematicSlotChanged = true;";
 
     /** Everything a read fills in, and the state a slot that was emptied ends in; then it is saved and shown. */
     private static final List<String> FORGOTTEN = List.of(
@@ -61,10 +61,9 @@ class CannonForgetsSchematicTest {
     }
 
     @Test
-    @DisplayName("a changed slot is read whatever the state, but for a job that runs or is paused, and what is no schematic forgets too")
+    @DisplayName("a changed slot is read whatever the state, once no job runs or is paused, and what is no schematic forgets too")
     void aChangedSlotIsRead() throws IOException {
         assertNull(problem(READ, body(code(), READ)));
-        assertNull(problem(JOB, body(code(), JOB)));
         assertNull(problem(TICK, body(code(), TICK)));
     }
 
@@ -75,7 +74,7 @@ class CannonForgetsSchematicTest {
     }
 
     @Test
-    @DisplayName("a world saved before the slot was read, or before the cannon forgot, is read again, but for a job's")
+    @DisplayName("a world saved before the slot was read, or before the cannon forgot, is read again")
     void anUnreadSlotIsSaved() throws IOException {
         assertNull(problem(SAVE, body(code(), SAVE)));
         assertNull(problem(LOAD, body(code(), LOAD)));
@@ -94,15 +93,16 @@ class CannonForgetsSchematicTest {
                 new Mutant("reading forgets once the file is found", PARSE,
                         "forgetLoaded(); try {", "try { if (getSchematicFileName(schematicStack) == null) return false; forgetLoaded();"),
                 new Mutant("a schematic is read in the idle state alone", READ,
-                        "if (!job) parseAndLoadSchematic();", "if (state == State.IDLE) parseAndLoadSchematic();"),
-                new Mutant("not in the error state", READ, "if (!job) parseAndLoadSchematic();",
-                        "if (!job && state != State.ERROR) parseAndLoadSchematic();"),
-                new Mutant("a job's schematic is read again", READ, "if (!job) parseAndLoadSchematic();", "parseAndLoadSchematic();"),
-                new Mutant("a paused job is none", JOB, " || state == State.PAUSED", ""),
-                new Mutant("a running job is none", JOB, "state == State.RUNNING || ", ""),
-                new Mutant("a range board keeps the schematic before it", READ, "if (!job) forgetLoaded();", ""),
-                new Mutant("a range board forgets a job", READ, "if (!job) forgetLoaded();", "forgetLoaded();"),
-                new Mutant("a slot that did not change is read", READ, "if (!schematicSlotChanged) return;", ""),
+                        "parseAndLoadSchematic();", "if (state == State.IDLE) parseAndLoadSchematic();"),
+                new Mutant("not in the error state", READ, "parseAndLoadSchematic();",
+                        "if (state != State.ERROR) parseAndLoadSchematic();"),
+                new Mutant("a job's change is lost", READ,
+                        "if (!schematicSlotChanged || state == State.RUNNING || state == State.PAUSED) return; schematicSlotChanged = false;",
+                        "if (!schematicSlotChanged) return; schematicSlotChanged = false; if (state == State.RUNNING || state == State.PAUSED) return;"),
+                new Mutant("a paused job's slot is read", READ, " || state == State.PAUSED", ""),
+                new Mutant("a running job's slot is read", READ, " || state == State.RUNNING", ""),
+                new Mutant("a range board keeps what was before it", READ, "forgetLoaded();", ""),
+                new Mutant("a slot that did not change is read", READ, "!schematicSlotChanged || ", ""),
                 new Mutant("a changed slot is read for ever", READ, "schematicSlotChanged = false;", ""),
                 new Mutant("the tick does not read the slot", TICK, "readChangedSlot();", ""),
                 new Mutant("the tick reads it for a job alone", TICK, "readChangedSlot();",
@@ -113,11 +113,10 @@ class CannonForgetsSchematicTest {
                         "readChangedSlot(); if (state == State.RUNNING || state == State.PAUSED) return;"),
                 new Mutant("a save says it is always read", SAVE, "\"SlotRead\", !schematicSlotChanged", "\"SlotRead\", true"),
                 new Mutant("a save says nothing", SAVE, "tag.putBoolean(\"SlotRead\", !schematicSlotChanged);", ""),
-                new Mutant("a load does not ask", LOAD, "&& !tag.getBoolean(\"SlotRead\")) schematicSlotChanged = true;", ") { }"),
-                new Mutant("a load reads what is read", LOAD, " && !tag.getBoolean(\"SlotRead\")", ""),
-                new Mutant("a load asks for a job too", LOAD, "!hasJob() && !tag", "!tag"),
-                new Mutant("a load asks before it knows the state", LOAD, "super.loadAdditional(tag, registries);",
-                        "super.loadAdditional(tag, registries); if (!hasJob() && !tag.getBoolean(\"SlotRead\")) schematicSlotChanged = true;")));
+                new Mutant("a load does not ask", LOAD, ASKS, ""),
+                new Mutant("a load reads what is read", LOAD, "if (!tag.getBoolean(\"SlotRead\")) ", ""),
+                new Mutant("a load loses a job's change", LOAD, ASKS,
+                        "if (state != State.RUNNING && !tag.getBoolean(\"SlotRead\")) schematicSlotChanged = true;")));
         for (String gone : FORGOTTEN) {
             mutants.add(new Mutant("forgetting leaves out " + gone, FORGET, gone, ""));
         }
@@ -138,21 +137,19 @@ class CannonForgetsSchematicTest {
             // Behind the two questions that find no schematic in the slot, and before all that can fail.
             case PARSE -> body.contains("getBlockPos()); return false; } forgetLoaded(); try {")
                     && count(body.substring(0, Math.max(body.indexOf("forgetLoaded();"), 0)), "return false;") == 2;
-            case READ -> body.contains("{ if (!schematicSlotChanged) return; schematicSlotChanged = false; "
-                    + "boolean job = hasJob(); "
+            // A job's change stays marked, so that it is read when the job is over.
+            case READ -> body.contains("{ if (!schematicSlotChanged || state == State.RUNNING || state == State.PAUSED) return; "
+                    + "schematicSlotChanged = false; "
                     + "ItemStack schematicStack = itemHandler.getStackInSlot(SLOT_SCHEMATIC); "
-                    + "if (isSchematicItem(schematicStack)) { if (!job) parseAndLoadSchematic(); return; } "
-                    + "if (!job) forgetLoaded(); if (isRangeBoardItem(schematicStack)) {");
-            case JOB -> body.endsWith("{ return state == State.RUNNING || state == State.PAUSED; }");
+                    + "if (isSchematicItem(schematicStack)) { parseAndLoadSchematic(); return; } "
+                    + "forgetLoaded(); if (isRangeBoardItem(schematicStack)) {");
             // A statement of its own, before the tick leaves a cannon that does not run.
             case TICK -> body.contains("} readChangedSlot(); if (")
                     && body.indexOf("readChangedSlot();") < body.indexOf("if (state != State.RUNNING) return;");
             case START -> body.contains(
                     "{ if (state == State.RUNNING || state == State.PAUSED) return; readChangedSlot(); if (fillerMode) {");
             case SAVE -> body.contains("tag.putBoolean(\"SlotRead\", !schematicSlotChanged);");
-            // Behind the last thing that is read from the tag, the state among it.
-            case LOAD -> body.indexOf(ASKS) > body.lastIndexOf("tag.getList(")
-                    && body.indexOf(ASKS) > body.indexOf("state = State.valueOf(");
+            case LOAD -> body.contains("} " + ASKS);
             default -> throw new AssertionError(method);
         };
         return held ? null : method;
