@@ -382,44 +382,7 @@ public class EMCSchematicCannonBlockEntity extends BlockEntity implements MenuPr
             turnOldJob();
         }
 
-        // スケマティック挿入検知 → 自動解析
-        if (schematicSlotChanged) {
-            schematicSlotChanged = false;
-            ItemStack schematicStack = itemHandler.getStackInSlot(SLOT_SCHEMATIC);
-            if (!schematicStack.isEmpty() && isSchematicItem(schematicStack)) {
-                if (state == State.IDLE || state == State.FINISHED) {
-                    parseAndLoadSchematic();
-                }
-            } else if (!schematicStack.isEmpty() && isRangeBoardItem(schematicStack)) {
-                // 範囲指定ボード: プレビュー用に範囲を読み取り
-                if (com.example.advancedschematicannon.item.RangeBoardItem.hasRange(schematicStack)) {
-                    fillerPos1 = com.example.advancedschematicannon.item.RangeBoardItem.getPos1(schematicStack);
-                    fillerPos2 = com.example.advancedschematicannon.item.RangeBoardItem.getPos2(schematicStack);
-                    // 撤去モード: 範囲内のブロックを即座にスキャンして材料リストに表示
-                    if (fillerMode && fillerModule == FillerModule.REMOVE
-                            && fillerPos1 != null && fillerPos2 != null && level != null) {
-                        scanRemoveRange(fillerPos1, fillerPos2);
-                    }
-                    setChanged();
-                    syncToClient();
-                }
-            } else {
-                if (state != State.RUNNING && state != State.PAUSED) {
-                    blockSummary.clear();
-                    removeSummary.clear();
-                    pendingPlacements.clear();
-                    totalBlocks = 0;
-                    placedBlocks = 0;
-                    currentBlockRegistryName = "";
-                    state = State.IDLE;
-                    totalEmcUsed = 0;
-                    missingBlockName = "";
-                    fillerPos1 = null;
-                    fillerPos2 = null;
-                    syncToClient();
-                }
-            }
-        }
+        readChangedSlot();
 
         // EMC更新
         if (ownerUUID != null) {
@@ -1042,6 +1005,58 @@ public class EMCSchematicCannonBlockEntity extends BlockEntity implements MenuPr
 
     // ===== スケマティック解析 =====
 
+    /**
+     * Reads the schematic slot after it changed. One click swaps what lies there, and the slot is never seen empty:
+     * whatever lies there now, nothing read from the one before it stays. A job that runs or is paused keeps its own.
+     */
+    private void readChangedSlot() {
+        if (!schematicSlotChanged) return;
+        schematicSlotChanged = false;
+        boolean job = hasJob();
+        ItemStack schematicStack = itemHandler.getStackInSlot(SLOT_SCHEMATIC);
+        if (isSchematicItem(schematicStack)) {
+            if (!job) parseAndLoadSchematic();
+            return;
+        }
+        if (!job) forgetLoaded();
+        if (isRangeBoardItem(schematicStack)) {
+            // 範囲指定ボード: プレビュー用に範囲を読み取り
+            if (com.example.advancedschematicannon.item.RangeBoardItem.hasRange(schematicStack)) {
+                fillerPos1 = com.example.advancedschematicannon.item.RangeBoardItem.getPos1(schematicStack);
+                fillerPos2 = com.example.advancedschematicannon.item.RangeBoardItem.getPos2(schematicStack);
+                // 撤去モード: 範囲内のブロックを即座にスキャンして材料リストに表示
+                if (fillerMode && fillerModule == FillerModule.REMOVE
+                        && fillerPos1 != null && fillerPos2 != null && level != null) {
+                    scanRemoveRange(fillerPos1, fillerPos2);
+                }
+                setChanged();
+                syncToClient();
+            }
+        }
+    }
+
+    /** A job that runs or is paused holds its own placements, whatever lies in the slot by now. */
+    private boolean hasJob() {
+        return state == State.RUNNING || state == State.PAUSED;
+    }
+
+    /** Nothing read from the slot is left: the placements, the block list and its totals, the preview box. */
+    private void forgetLoaded() {
+        blockSummary.clear();
+        removeSummary.clear();
+        pendingPlacements.clear();
+        totalBlocks = 0;
+        placedBlocks = 0;
+        currentBlockRegistryName = "";
+        state = State.IDLE;
+        totalEmcUsed = 0;
+        missingBlockName = "";
+        fillerPos1 = null;
+        fillerPos2 = null;
+        setChanged();
+        syncToClient();
+    }
+
     private static boolean isSchematicItem(ItemStack stack) {
         if (stack.isEmpty()) return false;
         try {
@@ -1057,6 +1072,7 @@ public class EMCSchematicCannonBlockEntity extends BlockEntity implements MenuPr
         return stack.getItem() instanceof com.example.advancedschematicannon.item.RangeBoardItem;
     }
 
+    /** Reads the schematic in the slot. One that cannot be read leaves nothing of what was read before it. */
     private boolean parseAndLoadSchematic() {
         ItemStack schematicStack = itemHandler.getStackInSlot(SLOT_SCHEMATIC);
         // この分岐だけ無言で false を返しており、呼び出し元の
@@ -1078,6 +1094,7 @@ public class EMCSchematicCannonBlockEntity extends BlockEntity implements MenuPr
             return false;
         }
 
+        forgetLoaded();
         try {
             String fileName = getSchematicFileName(schematicStack);
             String ownerName = getSchematicOwner(schematicStack);
@@ -2037,6 +2054,8 @@ public class EMCSchematicCannonBlockEntity extends BlockEntity implements MenuPr
     // ===== 操作 =====
     public void startPlacement(ServerPlayer player) {
         if (state == State.RUNNING || state == State.PAUSED) return;
+        // A swap and the start can both arrive before the next tick has read the slot.
+        readChangedSlot();
 
         if (fillerMode) {
             if (pendingPlacements.isEmpty()) {
@@ -2728,6 +2747,7 @@ public class EMCSchematicCannonBlockEntity extends BlockEntity implements MenuPr
         tag.putBoolean("PublicAccess", publicAccess);
 
         tag.put("Items", itemHandler.serializeNBT(registries));
+        tag.putBoolean("SlotRead", !schematicSlotChanged);
 
         tag.putString("ReplaceMode", replaceMode.name());
         tag.putBoolean("SkipMissing", skipMissing);
@@ -2896,6 +2916,9 @@ public class EMCSchematicCannonBlockEntity extends BlockEntity implements MenuPr
                 pendingPlacements.add(new BlockPlacement(pos, bs, tileNbt));
             }
         }
+        // Saved between a swap and its tick, or before the cannon forgot the one before (no such tag): what is loaded can
+        // be another schematic's than the one in the slot. The next tick reads it.
+        if (!hasJob() && !tag.getBoolean("SlotRead")) schematicSlotChanged = true;
         // A world saved before the cannon asked holds them, and the box. A job that runs or is paused keeps its own.
         if (state != State.RUNNING && state != State.PAUSED && hasUnplacedSchematic()) dropPlacements();
     }
