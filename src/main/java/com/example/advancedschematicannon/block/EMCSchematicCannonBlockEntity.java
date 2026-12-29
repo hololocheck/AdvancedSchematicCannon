@@ -204,10 +204,10 @@ public class EMCSchematicCannonBlockEntity extends BlockEntity implements MenuPr
     // フィラーモード設定
     private boolean fillerMode = false;
     private FillerModule fillerModule = FillerModule.FILL;
-    // Whether the pending placements hold their block entities turned, and only what comes along of them. A save from
-    // before 2026-12-25 says neither, one from that day may say the first alone.
+    // Whether the pending placements hold their block entities turned, and only what comes along of them, belts as belts of
+    // their own. A save from before 2026-12-25 says neither, one from before 2026-12-30 may say the first alone.
     private boolean placementsTurned = true;
-    private boolean placementsEmptied = true;
+    private boolean placementsJoined = true;
     // The kind of job the pending placements belong to - a filler module's (true) or a schematic's - fixed when they
     // are loaded. The replace rule reads this, not fillerMode: the mode can be switched while a job runs or is paused.
     private boolean fillerJob = false;
@@ -378,9 +378,9 @@ public class EMCSchematicCannonBlockEntity extends BlockEntity implements MenuPr
         // AE2ケーブル給電: 1tick毎に空き容量の上限まで吸い上げ
         pullEnergyFromAE2();
 
-        if (!placementsEmptied) {
+        if (!placementsJoined) {
             boolean turned = placementsTurned;
-            placementsTurned = placementsEmptied = true;
+            placementsTurned = placementsJoined = true;
             takeOverOldJob(turned);
         }
 
@@ -598,11 +598,11 @@ public class EMCSchematicCannonBlockEntity extends BlockEntity implements MenuPr
 
             // The same block stands there: what is in it stays, and so does what it says of that. A cauldron with lava
             // in it is a block of its own, and still the cauldron that is to stand there.
-            CompoundTag nbt = placement.nbt();
+            CompoundTag nbt = withItsHead(serverLevel, targetPos, targetState, placement.nbt());
             if (!existingState.is(targetState.getBlock()) && emptied(existingState).is(targetState.getBlock())) targetState = existingState;
             if (existingState.is(targetState.getBlock())) {
                 for (Property<?> full : saysFull(targetState)) targetState = with(targetState, full, existingState);
-                nbt = forStanding(serverLevel, targetPos, nbt);
+                nbt = forStanding(serverLevel, targetPos, targetState, nbt);
             }
 
             // ブロック設置: NBTがある場合はネイバー更新を遅延（AE2 cable_bus等が
@@ -697,12 +697,26 @@ public class EMCSchematicCannonBlockEntity extends BlockEntity implements MenuPr
     /**
      * What of a cell's data the same block gets when it stands there already. The thing on a placard and the conduits of a
      * bundle are not mixed with the cell's: the same ones stay as they are, filters and all. Others go first, and fall out
-     * as they do when another block takes their place.
+     * as they do when another block takes their place. The cells of another belt are set anew: they would go on handing
+     * things to that, and turning by what drove it, until the world is loaded again. What lay on it falls off.
      */
     @Nullable
-    private static CompoundTag forStanding(ServerLevel serverLevel, BlockPos pos, @Nullable CompoundTag nbt) {
+    private static CompoundTag forStanding(ServerLevel serverLevel, BlockPos pos, BlockState target, @Nullable CompoundTag nbt) {
         BlockEntity be = serverLevel.getBlockEntity(pos);
         if (be == null || nbt == null) return nbt;
+        if (CreateBridge.isBelt(target)) {
+            CompoundTag stands = be.saveWithFullMetadata(serverLevel.registryAccess());
+            BlockState was = be.getBlockState();
+            if (alikeBut(Set.of("casing", "waterlogged"), was, target) && Objects.equals(stands.get("Controller"), nbt.get("Controller"))) return nbt;
+            // The head of a belt has all that lies on it.
+            for (Tag lies : stands.getCompound("Inventory").getList("Items", Tag.TAG_COMPOUND)) {
+                Containers.dropItemStack(serverLevel, pos.getX(), pos.getY(), pos.getZ(),
+                        ItemStack.parseOptional(serverLevel.registryAccess(), ((CompoundTag) lies).getCompound("Item")));
+            }
+            anew(serverLevel, be);
+            if (stands.getBoolean("IsController")) forgetHead(serverLevel, pos, was, stands.getInt("Length"));
+            return kept("create", stands).merge(nbt);
+        }
         String held = switch (BuiltInRegistries.BLOCK.getKey(be.getBlockState().getBlock()).toString()) {
             case "create:placard" -> "Item";
             case "enderio:conduit" -> "Conduits";
@@ -713,6 +727,66 @@ public class EMCSchematicCannonBlockEntity extends BlockEntity implements MenuPr
         if (nbt.get(held).equals(be.saveWithFullMetadata(serverLevel.registryAccess()).get(held))) return null;
         serverLevel.setBlock(pos, Blocks.AIR.defaultBlockState(), Block.UPDATE_KNOWN_SHAPE);
         return nbt;
+    }
+
+    /**
+     * What a cell of a belt is set with: the head that the schematic has for it, which has been set before it (joinBelts),
+     * or itself when that is not there, for it can have been skipped, and another belt's can stand there. Create asks the head for what lies on the belt, and one
+     * that is no head asks its own: two cells that name each other never end, and one whose head is missing fails.
+     */
+    private static CompoundTag withItsHead(ServerLevel serverLevel, BlockPos pos, BlockState target, @Nullable CompoundTag nbt) {
+        if (nbt == null || !CreateBridge.isBelt(target) || nbt.getBoolean("IsController")) return nbt;
+        BlockEntity head = serverLevel.getBlockEntity(NbtUtils.readBlockPos(nbt, "Controller").orElse(pos));
+        if (head != null && CreateBridge.isBelt(head.getBlockState())
+                && alikeBut(Set.of("casing", "waterlogged", "part"), head.getBlockState(), target)) {
+            CompoundTag stands = head.saveWithFullMetadata(serverLevel.registryAccess());
+            if (stands.getBoolean("IsController") && stands.getInt("Length") == nbt.getInt("Length")) return nbt;
+        }
+        return ofBelt(nbt, new CannonBelts.Place<>(pos, 0, 1));
+    }
+
+    /**
+     * The other cells of a belt whose head is not that any more, those that the schematic has nothing for: each keeps the way
+     * to what lies on the belt once it has it, and would go on putting things there, where nobody finds them. Some of the
+     * cells between can be of another belt by now.
+     */
+    private static void forgetHead(ServerLevel serverLevel, BlockPos head, BlockState was, int length) {
+        BlockPos next = CreateBridge.nextOnBelt(was, head, true);
+        for (int i = 1; i < length && next != null; i++) {
+            BlockPos at = head.offset(next.subtract(head).multiply(i));
+            BlockEntity be = serverLevel.getBlockEntity(at);
+            if (be == null || !CreateBridge.isBelt(be.getBlockState())) continue;
+            CompoundTag stands = be.saveWithFullMetadata(serverLevel.registryAccess());
+            if (!NbtUtils.writeBlockPos(head).equals(stands.get("Controller"))) continue;
+            be = anew(serverLevel, be);
+            if (be != null) be.loadWithComponents(kept("create", stands), serverLevel.registryAccess());
+        }
+    }
+
+    /**
+     * The same block with a new block entity. It is not removed first: Create asks for the one that goes while it goes,
+     * Minecraft makes another at that, and then takes the ticks away from the place, so that one would never turn.
+     */
+    @Nullable
+    private static BlockEntity anew(ServerLevel serverLevel, BlockEntity be) {
+        BlockState state = be.getBlockState();
+        BlockEntity anew = state.getBlock() instanceof EntityBlock block ? block.newBlockEntity(be.getBlockPos(), state) : null;
+        if (anew != null) serverLevel.setBlockEntity(anew);
+        return anew;
+    }
+
+    private static boolean alikeBut(Set<String> but, BlockState state, BlockState other) {
+        return state.getProperties().stream().allMatch(property ->
+                but.contains(property.getName()) || state.getValue(property).equals(other.getValue(property)));
+    }
+
+    private static CompoundTag ofBelt(@Nullable CompoundTag nbt, CannonBelts.Place<BlockPos> place) {
+        CompoundTag held = nbt == null ? new CompoundTag() : nbt.copy();
+        held.put("Controller", NbtUtils.writeBlockPos(place.head()));
+        held.putBoolean("IsController", place.index() == 0);
+        held.putInt("Index", place.index());
+        held.putInt("Length", place.length());
+        return held;
     }
 
     /**
@@ -1472,10 +1546,29 @@ public class EMCSchematicCannonBlockEntity extends BlockEntity implements MenuPr
 
             result.add(emptied(new BlockPlacement(absolutePos, blockState, blockNbt)));
         }
+        joinBelts(result);
 
         AdvancedSchematicCannon.LOGGER.info("Parsed {} blocks from schematic (rotation={}, mirror={})",
                 result.size(), rotation, mirror);
         return result;
+    }
+
+    /**
+     * The belts of a schematic, as belts of their own ({@link CannonBelts}): the file has the head of each where it was in
+     * the world then, so the copy would hand what is put on it to the belt it was copied from. The head is set first.
+     */
+    private static void joinBelts(List<BlockPlacement> cells) {
+        Map<BlockPos, BlockState> belts = new HashMap<>();
+        for (BlockPlacement cell : cells) {
+            if (CreateBridge.isBelt(cell.state())) belts.put(cell.pos(), cell.state());
+        }
+        Map<BlockPos, CannonBelts.Place<BlockPos>> places = CannonBelts.places(belts.keySet(),
+                (pos, forward) -> CreateBridge.nextOnBelt(belts.get(pos), pos, forward));
+        cells.replaceAll(cell -> !places.containsKey(cell.pos()) ? cell
+                : new BlockPlacement(cell.pos(), cell.state(), ofBelt(cell.nbt(), places.get(cell.pos()))));
+        List<BlockPlacement> headsFirst = CannonBelts.headsFirst(cells, BlockPlacement::pos, places);
+        cells.clear();
+        cells.addAll(headsFirst);
     }
 
     /**
@@ -1566,7 +1659,10 @@ public class EMCSchematicCannonBlockEntity extends BlockEntity implements MenuPr
                 || held.getAllKeys().stream().anyMatch(key -> holdsItem(held.get(key)));
     }
 
-    /** A job that an older version has saved holds all that the schematic has for its cells, not turned at first. */
+    /**
+     * A job that an older version has saved: its belts name those they were copied from; before that its cells held all that
+     * the schematic has for them, and at first not turned.
+     */
     private void takeOverOldJob(boolean turned) {
         if (fillerJob || pendingPlacements.isEmpty()) return;
         ItemStack schematic = itemHandler.getStackInSlot(SLOT_SCHEMATIC);
@@ -1577,6 +1673,7 @@ public class EMCSchematicCannonBlockEntity extends BlockEntity implements MenuPr
             cells.replaceAll(p -> p.nbt() == null ? p : new BlockPlacement(p.pos(), p.state(), turned(p, rotation, mirror)));
         }
         cells.replaceAll(this::emptied);
+        joinBelts(cells);
         queue(cells);
         setChanged();
         syncToClient();
@@ -2530,7 +2627,7 @@ public class EMCSchematicCannonBlockEntity extends BlockEntity implements MenuPr
     public void loadPlacements(List<BlockPlacement> placements, boolean fillerJob) {
         this.fillerJob = fillerJob;
         // Turned and emptied as they were read: a first tick that comes after this has nothing to take over.
-        placementsTurned = placementsEmptied = true;
+        placementsTurned = placementsJoined = true;
         totalBlocks = placements.size();
         placedBlocks = 0;
         state = State.IDLE;
@@ -2774,7 +2871,7 @@ public class EMCSchematicCannonBlockEntity extends BlockEntity implements MenuPr
         }
         tag.put("Placements", placementList);
         tag.putBoolean("PlacementsTurned", placementsTurned);
-        tag.putBoolean("PlacementsEmptied", placementsEmptied);
+        tag.putBoolean("PlacementsJoined", placementsJoined);
     }
 
     @Override
@@ -2878,7 +2975,7 @@ public class EMCSchematicCannonBlockEntity extends BlockEntity implements MenuPr
         // 通常モードのプレースメント復元
         pendingPlacements.clear();
         placementsTurned = tag.getBoolean("PlacementsTurned");
-        placementsEmptied = tag.getBoolean("PlacementsEmptied");
+        placementsJoined = tag.getBoolean("PlacementsJoined");
         if (tag.contains("Placements")) {
             ListTag list = tag.getList("Placements", Tag.TAG_COMPOUND);
             for (int i = 0; i < list.size(); i++) {

@@ -106,6 +106,32 @@ class CannonAsksCreateTest {
             new Wire("a cell is emptied when the schematic is read, after it has turned", BLOCK_ENTITY, """
                     blockNbt = turned(new BlockPlacement(absolutePos, blockState, blockNbt), rotation, mirror); }
                     result.add(emptied(new BlockPlacement(absolutePos, blockState, blockNbt))); }"""),
+            // The cells of a belt know each other by their places in the world.
+            new Wire("the belts of a schematic are belts of their own, once all of its cells are read", BLOCK_ENTITY, """
+                    result.add(emptied(new BlockPlacement(absolutePos, blockState, blockNbt))); }
+                    joinBelts(result); ...
+                    return result;"""),
+            new Wire("a cell of one gets its head, its number and the length, whatever the file says", BLOCK_ENTITY, """
+                    void joinBelts(List<BlockPlacement> cells) {
+                        Map<BlockPos, BlockState> belts = new HashMap<>();
+                        for (BlockPlacement cell : cells) {
+                            if (CreateBridge.isBelt(cell.state())) belts.put(cell.pos(), cell.state());
+                        }
+                        Map<BlockPos, CannonBelts.Place<BlockPos>> places = CannonBelts.places(belts.keySet(),
+                                (pos, forward) -> CreateBridge.nextOnBelt(belts.get(pos), pos, forward));
+                        cells.replaceAll(cell -> !places.containsKey(cell.pos()) ? cell
+                                : new BlockPlacement(cell.pos(), cell.state(), ofBelt(cell.nbt(), places.get(cell.pos()))));
+                        List<BlockPlacement> headsFirst = CannonBelts.headsFirst(cells, BlockPlacement::pos, places);
+                        cells.clear();
+                        cells.addAll(headsFirst);"""),
+            new Wire("which are these four, on top of what it holds", BLOCK_ENTITY, """
+                    CompoundTag ofBelt(@Nullable CompoundTag nbt, CannonBelts.Place<BlockPos> place) {
+                        CompoundTag held = nbt == null ? new CompoundTag() : nbt.copy();
+                        held.put("Controller", NbtUtils.writeBlockPos(place.head()));
+                        held.putBoolean("IsController", place.index() == 0);
+                        held.putInt("Index", place.index());
+                        held.putInt("Length", place.length());
+                        return held;"""),
             new Wire("the data for its block entity and its block state", BLOCK_ENTITY, """
                     BlockPlacement emptied(BlockPlacement cell) {
                         return new BlockPlacement(cell.pos(), emptied(cell.state()), cell.nbt() == null ? null : kept(cell)); }"""),
@@ -126,18 +152,62 @@ class CannonAsksCreateTest {
                         return state.setValue(property, as.getValue(property));"""),
             new Wire("one that stands there already goes on saying what is in it", BLOCK_ENTITY, """
                     void serverTick() { ...
-                    CompoundTag nbt = placement.nbt();
+                    CompoundTag nbt = withItsHead(serverLevel, targetPos, targetState, placement.nbt());
                     if (!existingState.is(targetState.getBlock()) && emptied(existingState).is(targetState.getBlock())) targetState = existingState;
                     if (existingState.is(targetState.getBlock())) {
                         for (Property<?> full : saysFull(targetState)) targetState = with(targetState, full, existingState);
-                        nbt = forStanding(serverLevel, targetPos, nbt);
+                        nbt = forStanding(serverLevel, targetPos, targetState, nbt);
                     }
                     if (nbt != null && !targetState.isAir()) {
                         serverLevel.setBlock(targetPos, targetState, Block.UPDATE_KNOWN_SHAPE);"""),
+            new Wire("a cell of a belt names a head that is one, or itself", BLOCK_ENTITY, """
+                    CompoundTag withItsHead(ServerLevel serverLevel, BlockPos pos, BlockState target, @Nullable CompoundTag nbt) {
+                        if (nbt == null || !CreateBridge.isBelt(target) || nbt.getBoolean("IsController")) return nbt;
+                        BlockEntity head = serverLevel.getBlockEntity(NbtUtils.readBlockPos(nbt, "Controller").orElse(pos));
+                        if (head != null && CreateBridge.isBelt(head.getBlockState())
+                                && alikeBut(Set.of("casing", "waterlogged", "part"), head.getBlockState(), target)) {
+                            CompoundTag stands = head.saveWithFullMetadata(serverLevel.registryAccess());
+                            if (stands.getBoolean("IsController") && stands.getInt("Length") == nbt.getInt("Length")) return nbt;
+                        }
+                        return ofBelt(nbt, new CannonBelts.Place<>(pos, 0, 1));"""),
+            new Wire("the cells of a belt that has lost its head do not go on with that", BLOCK_ENTITY, """
+                    void forgetHead(ServerLevel serverLevel, BlockPos head, BlockState was, int length) {
+                        BlockPos next = CreateBridge.nextOnBelt(was, head, true);
+                        for (int i = 1; i < length && next != null; i++) {
+                            BlockPos at = head.offset(next.subtract(head).multiply(i));
+                            BlockEntity be = serverLevel.getBlockEntity(at);
+                            if (be == null || !CreateBridge.isBelt(be.getBlockState())) continue;
+                            CompoundTag stands = be.saveWithFullMetadata(serverLevel.registryAccess());
+                            if (!NbtUtils.writeBlockPos(head).equals(stands.get("Controller"))) continue;
+                            be = anew(serverLevel, be);
+                            if (be != null) be.loadWithComponents(kept("create", stands), serverLevel.registryAccess());
+                        }"""),
+            new Wire("and get a block entity that ticks", BLOCK_ENTITY, """
+                    BlockEntity anew(ServerLevel serverLevel, BlockEntity be) {
+                        BlockState state = be.getBlockState();
+                        BlockEntity anew = state.getBlock() instanceof EntityBlock block ? block.newBlockEntity(be.getBlockPos(), state) : null;
+                        if (anew != null) serverLevel.setBlockEntity(anew);
+                        return anew;"""),
+            new Wire("two belts are told apart by all that their blocks say, but for these", BLOCK_ENTITY, """
+                    boolean alikeBut(Set<String> but, BlockState state, BlockState other) {
+                        return state.getProperties().stream().allMatch(property ->
+                                but.contains(property.getName()) || state.getValue(property).equals(other.getValue(property)));"""),
             new Wire("what hangs on a placard or runs through a bundle stays when it is the same, and falls out when it is not", BLOCK_ENTITY, """
-                    CompoundTag forStanding(ServerLevel serverLevel, BlockPos pos, @Nullable CompoundTag nbt) {
+                    CompoundTag forStanding(ServerLevel serverLevel, BlockPos pos, BlockState target, @Nullable CompoundTag nbt) {
                         BlockEntity be = serverLevel.getBlockEntity(pos);
                         if (be == null || nbt == null) return nbt;
+                        if (CreateBridge.isBelt(target)) {
+                            CompoundTag stands = be.saveWithFullMetadata(serverLevel.registryAccess());
+                            BlockState was = be.getBlockState();
+                            if (alikeBut(Set.of("casing", "waterlogged"), was, target) && Objects.equals(stands.get("Controller"), nbt.get("Controller"))) return nbt;
+                            for (Tag lies : stands.getCompound("Inventory").getList("Items", Tag.TAG_COMPOUND)) {
+                                Containers.dropItemStack(serverLevel, pos.getX(), pos.getY(), pos.getZ(),
+                                        ItemStack.parseOptional(serverLevel.registryAccess(), ((CompoundTag) lies).getCompound("Item")));
+                            }
+                            anew(serverLevel, be);
+                            if (stands.getBoolean("IsController")) forgetHead(serverLevel, pos, was, stands.getInt("Length"));
+                            return kept("create", stands).merge(nbt);
+                        }
                         String held = switch (BuiltInRegistries.BLOCK.getKey(be.getBlockState().getBlock()).toString()) {
                             case "create:placard" -> "Item";
                             case "enderio:conduit" -> "Conduits";
@@ -186,17 +256,17 @@ class CannonAsksCreateTest {
             // A job that an older version has saved.
             new Wire("a job that is taken in now has been turned and emptied", BLOCK_ENTITY, """
                     private boolean placementsTurned = true;
-                    private boolean placementsEmptied = true;"""),
+                    private boolean placementsJoined = true;"""),
             new Wire("one that an older version has saved does not say so", BLOCK_ENTITY, """
                     tag.putBoolean("PlacementsTurned", placementsTurned);
-                    tag.putBoolean("PlacementsEmptied", placementsEmptied); ...
+                    tag.putBoolean("PlacementsJoined", placementsJoined); ...
                     placementsTurned = tag.getBoolean("PlacementsTurned");
-                    placementsEmptied = tag.getBoolean("PlacementsEmptied");"""),
+                    placementsJoined = tag.getBoolean("PlacementsJoined");"""),
             new Wire("and is taken over, once, before its next cell; whether it has turned already it can say", BLOCK_ENTITY, """
                     void serverTick() { ...
-                    if (!placementsEmptied) {
+                    if (!placementsJoined) {
                         boolean turned = placementsTurned;
-                        placementsTurned = placementsEmptied = true;
+                        placementsTurned = placementsJoined = true;
                         takeOverOldJob(turned);
                     } ...
                     pendingPlacements.iterator()"""),
@@ -211,6 +281,7 @@ class CannonAsksCreateTest {
                             cells.replaceAll(p -> p.nbt() == null ? p : new BlockPlacement(p.pos(), p.state(), turned(p, rotation, mirror)));
                         }
                         cells.replaceAll(this::emptied);
+                        joinBelts(cells);
                         queue(cells);
                         setChanged();
                         syncToClient();"""),
@@ -301,7 +372,7 @@ class CannonAsksCreateTest {
             new Wire("a new job is taken in like that, once it is known whose it is, and is not an old one", BLOCK_ENTITY, """
                     void loadPlacements(List<BlockPlacement> placements, boolean fillerJob) {
                         this.fillerJob = fillerJob;
-                        placementsTurned = placementsEmptied = true; ...
+                        placementsTurned = placementsJoined = true; ...
                         queue(placements);
                         setChanged();
                         syncToClient();"""),
@@ -481,11 +552,18 @@ class CannonAsksCreateTest {
                         } catch (Throwable t) {
                             report("what costs", state.getBlock(), t);
                             return null;"""),
-            new Wire("what comes along, by all that Create's cannon asks", BRIDGE, """
+            new Wire("what drives a block where it was copied", BRIDGE,
+                    "Set<String> DRIVE = Set.of(\"Speed\", \"Source\", \"Network\", \"Sequence\", \"NeedsSpeedUpdate\");"),
+            new Wire("and what a bearing carried there", BRIDGE,
+                    "Set<String> CARRIES = Set.of(\"Running\", \"Angle\", \"SequencedAngleLimit\", \"LastException\", \"LastGenerated\");"),
+            new Wire("what comes along, by all that Create's cannon asks, but not what drives it", BRIDGE, """
                     CompoundTag safeData(BlockEntity be) {
                         if (!LOADED) return null;
                         try {
-                            return BlockHelper.prepareBlockEntityData(be.getLevel(), be.getBlockState(), be);
+                            CompoundTag data = BlockHelper.prepareBlockEntityData(be.getLevel(), be.getBlockState(), be);
+                            if (data != null && be instanceof KineticBlockEntity) DRIVE.forEach(data::remove);
+                            if (data != null && be instanceof MechanicalBearingBlockEntity) CARRIES.forEach(data::remove);
+                            return data;
                         } catch (Throwable t) {
                             report("what comes along with", be.getBlockState().getBlock(), t);
                             return null;"""),
@@ -499,6 +577,23 @@ class CannonAsksCreateTest {
                         } catch (Throwable t) {
                             report("what is in", state.getBlock(), t);
                             return state;"""),
+            new Wire("what is a belt, and which cell is next on it, by Create's own word", BRIDGE, """
+                    boolean isBelt(BlockState state) {
+                        if (!LOADED) return false;
+                        try {
+                            return state.getBlock() instanceof BeltBlock;
+                        } catch (Throwable t) {
+                            report("whether a belt is", state.getBlock(), t);
+                            return false;
+                        }
+                    }
+                    public static @Nullable BlockPos nextOnBelt(BlockState state, BlockPos pos, boolean forward) {
+                        if (!LOADED) return null;
+                        try {
+                            return BeltBlock.nextSegmentPosition(state, pos, forward);
+                        } catch (Throwable t) {
+                            report("what is next on", state.getBlock(), t);
+                            return null;"""),
             new Wire("whether the block entity turns, or a mod turns it", BRIDGE, """
                     boolean turns(BlockState state) {
                         if (!LOADED || !(state.getBlock() instanceof EntityBlock block)) return false;
@@ -573,7 +668,7 @@ class CannonAsksCreateTest {
     @Test
     @DisplayName("only the one class that is made for it names Create's schematic rules")
     void createIsNamedInOneClass() throws IOException {
-        Pattern rules = Pattern.compile("ItemRequirement|SchematicRequirementRegistries|SchematicStateFilter|StructureTransform|TransformableBlock|MovedBlockTransformer|BlockHelper");
+        Pattern rules = Pattern.compile("ItemRequirement|SchematicRequirementRegistries|SchematicStateFilter|StructureTransform|TransformableBlock|MovedBlockTransformer|BlockHelper|BeltBlock|KineticBlock|BearingBlock");
         List<String> named = new ArrayList<>();
         try (Stream<Path> files = Files.walk(root())) {
             for (Path f : files.filter(p -> p.toString().endsWith(".java")).toList()) {
@@ -591,7 +686,7 @@ class CannonAsksCreateTest {
             ways++;
             assertTrue(way.group(1).startsWith("if (!LOADED"), "asks first: " + way.group());
         }
-        assertEquals(7, ways, "the ways into it");
+        assertEquals(9, ways, "the ways into it");
         assertFalse(bridge.contains("import com.simibubi.create.All"), "nothing of Create is loaded with its registries");
     }
 
@@ -612,6 +707,41 @@ class CannonAsksCreateTest {
             new Mutant("the parts are only mirrored", BLOCK_ENTITY, "sideKeys(rotateFacingDirection(mirrorFacingDirection(side, mirror), rotation))", "sideKeys(mirrorFacingDirection(side, mirror))"),
             new Mutant("a chest comes with what the file has in it", BLOCK_ENTITY,
                     "result.add(emptied(new BlockPlacement(absolutePos, blockState, blockNbt)));", "result.add(new BlockPlacement(absolutePos, blockState, blockNbt));"),
+            new Mutant("a copied belt names the head of the first one", BLOCK_ENTITY, "joinBelts(result);", ""),
+            new Mutant("only a belt's length is its own", BLOCK_ENTITY, "held.put(\"Controller\", NbtUtils.writeBlockPos(place.head()));", ""),
+            new Mutant("each cell is a belt", BLOCK_ENTITY, "NbtUtils.writeBlockPos(place.head())", "NbtUtils.writeBlockPos(BlockPos.ZERO)"),
+            new Mutant("the head is the one that the file says", BLOCK_ENTITY, "held.putBoolean(\"IsController\", place.index() == 0);", ""),
+            new Mutant("a thing on an upright belt that has turned comes in at its other end", BLOCK_ENTITY, "held.putInt(\"Index\", place.index());", ""),
+            new Mutant("a belt that is cut off is as long as it was", BLOCK_ENTITY, "held.putInt(\"Length\", place.length());", ""),
+            new Mutant("a belt loses its casing", BLOCK_ENTITY, "nbt == null ? new CompoundTag() : nbt.copy();", "new CompoundTag();"),
+            new Mutant("a cell that was of another belt goes on handing things to that one", BLOCK_ENTITY, "\n            anew(serverLevel, be);", ""),
+            new Mutant("a cell that is set anew never ticks", BLOCK_ENTITY, "serverLevel.setBlockEntity(anew);", "serverLevel.removeBlockEntity(be.getBlockPos());"),
+            new Mutant("what lies on a belt that is built over itself is gone", BLOCK_ENTITY,
+                    "if (alikeBut(Set.of(\"casing\", \"waterlogged\"), was, target) && Objects.equals(stands.get(\"Controller\"), nbt.get(\"Controller\"))) return nbt;", ""),
+            new Mutant("a belt that ran another way turns by what drove that", BLOCK_ENTITY, "if (alikeBut(Set.of(\"casing\", \"waterlogged\"), was, target) && Objects", "if (Objects"),
+            new Mutant("the head of another belt stays", BLOCK_ENTITY, " && Objects.equals(stands.get(\"Controller\"), nbt.get(\"Controller\"))) return nbt;", ") return nbt;"),
+            new Mutant("a cell names a head that was skipped", BLOCK_ENTITY, "withItsHead(serverLevel, targetPos, targetState, placement.nbt());", "placement.nbt();"),
+            new Mutant("two cells ask each other for ever", BLOCK_ENTITY,
+                    "if (stands.getBoolean(\"IsController\") && stands.getInt(\"Length\") == nbt.getInt(\"Length\")) return nbt;", "return nbt;"),
+            new Mutant("a cell joins a longer belt that stands where its head was to be", BLOCK_ENTITY, " && stands.getInt(\"Length\") == nbt.getInt(\"Length\")) return nbt;", ") return nbt;"),
+            new Mutant("or one that runs another way", BLOCK_ENTITY, "\n                && alikeBut(Set.of(\"casing\", \"waterlogged\", \"part\"), head.getBlockState(), target)) {", ") {"),
+            new Mutant("a hopper on the rest of a belt feeds nothing", BLOCK_ENTITY, "if (stands.getBoolean(\"IsController\")) forgetHead(serverLevel, pos, was, stands.getInt(\"Length\"));", ""),
+            new Mutant("and that changes nothing", BLOCK_ENTITY, "be = anew(serverLevel, be);", ""),
+            new Mutant("another belt behind it is touched", BLOCK_ENTITY, "if (!NbtUtils.writeBlockPos(head).equals(stands.get(\"Controller\"))) continue;", ""),
+            new Mutant("those behind a cell that is of another belt by now are not reached", BLOCK_ENTITY, "equals(stands.get(\"Controller\"))) continue;", "equals(stands.get(\"Controller\"))) return;"),
+            new Mutant("no cell names a head", BLOCK_ENTITY, "|| nbt.getBoolean(\"IsController\")) return nbt;", "|| nbt.getBoolean(\"IsController\")) return nbt; if (true) return ofBelt(nbt, new CannonBelts.Place<>(pos, 0, 1));"),
+            new Mutant("the head comes when the file has it", BLOCK_ENTITY, "cells.addAll(headsFirst);", "cells.addAll(List.copyOf(cells));"),
+            new Mutant("a belt with a casing is another one", BLOCK_ENTITY, "but.contains(property.getName()) || ", ""),
+            new Mutant("a belt loses the colour that a player gave it", BLOCK_ENTITY, "return kept(\"create\", stands).merge(nbt);", "return nbt;"),
+            new Mutant("what lay on the belt that stood there is gone", BLOCK_ENTITY,
+                    "ItemStack.parseOptional(serverLevel.registryAccess(), ((CompoundTag) lies).getCompound(\"Item\")));", "ItemStack.EMPTY);"),
+            new Mutant("a job of an older version has belts of others", BLOCK_ENTITY, "joinBelts(cells);", ""),
+            new Mutant("a copied bearing takes nothing up", BRIDGE, "if (data != null && be instanceof MechanicalBearingBlockEntity) CARRIES.forEach(data::remove);", ""),
+            new Mutant("it says that it has", BRIDGE, "\"Running\", ", ""),
+            new Mutant("nothing is a belt", BRIDGE, "return state.getBlock() instanceof BeltBlock;", "return false;"),
+            new Mutant("a belt runs one way only", BRIDGE, "BeltBlock.nextSegmentPosition(state, pos, forward);", "BeltBlock.nextSegmentPosition(state, pos, true);"),
+            new Mutant("it is asked for belts though Create is not there", BRIDGE, "isBelt(BlockState state) {\n        if (!LOADED) return false;", "isBelt(BlockState state) {"),
+            new Mutant("and for the cells of one", BRIDGE, "nextOnBelt(BlockState state, BlockPos pos, boolean forward) {\n        if (!LOADED) return null;", "nextOnBelt(BlockState state, BlockPos pos, boolean forward) {"),
             new Mutant("only the block states are emptied", BLOCK_ENTITY, "cell.nbt() == null ? null : kept(cell));", "cell.nbt());"),
             new Mutant("only the data is emptied", BLOCK_ENTITY, "new BlockPlacement(cell.pos(), emptied(cell.state()),", "new BlockPlacement(cell.pos(), cell.state(),"),
             new Mutant("a block says that it has what it no longer has", BLOCK_ENTITY, "for (Property<?> full : saysFull(state)) state = with(state, full, state.getBlock().defaultBlockState());", ""),
@@ -632,7 +762,7 @@ class CannonAsksCreateTest {
             new Mutant("the lava that a player has put into a cauldron is gone", BLOCK_ENTITY,
                     "if (!existingState.is(targetState.getBlock()) && emptied(existingState).is(targetState.getBlock())) targetState = existingState;", ""),
             new Mutant("and one that takes another block's place says what that said", BLOCK_ENTITY, "if (existingState.is(targetState.getBlock())) {", "{"),
-            new Mutant("a bundle that stands there loses its filters", BLOCK_ENTITY, "nbt = forStanding(serverLevel, targetPos, nbt);", ""),
+            new Mutant("a bundle that stands there loses its filters", BLOCK_ENTITY, "nbt = forStanding(serverLevel, targetPos, targetState, nbt);", ""),
             new Mutant("and one with the same conduits all the same", BLOCK_ENTITY, "get(held))) return null;", "get(held))) return nbt;"),
             new Mutant("what hangs on a placard is mixed with what is to hang there", BLOCK_ENTITY, "case \"create:placard\" -> \"Item\";", ""),
             new Mutant("the nodes of a player's conduits stay behind", BLOCK_ENTITY, "case \"enderio:conduit\" -> \"Conduits\";", ""),
@@ -661,13 +791,13 @@ class CannonAsksCreateTest {
             new Mutant("an old job comes with what is in its chests", BLOCK_ENTITY, "cells.replaceAll(this::emptied);", ""),
             new Mutant("a job that has turned turns again", BLOCK_ENTITY, "if (!turned && (rotation", "if ((rotation"),
             new Mutant("and one that has not is taken for one that has", BLOCK_ENTITY,
-                    "boolean turned = placementsTurned;\n            placementsTurned = placementsEmptied = true;",
-                    "placementsTurned = placementsEmptied = true;\n            boolean turned = placementsTurned;"),
+                    "boolean turned = placementsTurned;\n            placementsTurned = placementsJoined = true;",
+                    "placementsTurned = placementsJoined = true;\n            boolean turned = placementsTurned;"),
             new Mutant("a job that starts before the first tick turns twice", BLOCK_ENTITY,
-                    "placementsTurned = placementsEmptied = true;\n        totalBlocks", "totalBlocks"),
+                    "placementsTurned = placementsJoined = true;\n        totalBlocks", "totalBlocks"),
             new Mutant("a job is taken for emptied whoever has saved it", BLOCK_ENTITY,
-                    "placementsEmptied = tag.getBoolean(\"PlacementsEmptied\");", ""),
-            new Mutant("a job is priced each time the world is opened", BLOCK_ENTITY, "tag.putBoolean(\"PlacementsEmptied\", placementsEmptied);", ""),
+                    "placementsJoined = tag.getBoolean(\"PlacementsJoined\");", ""),
+            new Mutant("a job is priced each time the world is opened", BLOCK_ENTITY, "tag.putBoolean(\"PlacementsJoined\", placementsJoined);", ""),
             new Mutant("a job is taken for turned whoever has saved it", BLOCK_ENTITY,
                     "placementsTurned = tag.getBoolean(\"PlacementsTurned\");", ""),
             new Mutant("a job turns each time the world is opened", BLOCK_ENTITY, "tag.putBoolean(\"PlacementsTurned\", placementsTurned);", ""),
@@ -781,7 +911,11 @@ class CannonAsksCreateTest {
             new Mutant("a placard costs any sword", BRIDGE, "certain ? NeededItem.like(need.stack) : NeededItem.any(need.stack.getItem())", "NeededItem.any(need.stack.getItem())"),
             new Mutant("a banner costs one with its pattern", BRIDGE, " && !(state.getBlock() instanceof AbstractBannerBlock);", ";"),
             new Mutant("a placard on a placard may be any", BRIDGE, "!(state.getBlock() instanceof AbstractBannerBlock);", "!need.stack.is(state.getBlock().asItem());"),
-            new Mutant("Create says nothing comes along", BRIDGE, "return BlockHelper.prepareBlockEntityData(be.getLevel(), be.getBlockState(), be);", "return null;"),
+            new Mutant("Create says nothing comes along", BRIDGE, "CompoundTag data = BlockHelper.prepareBlockEntityData(be.getLevel(), be.getBlockState(), be);", "CompoundTag data = null;"),
+            new Mutant("a copied bearing is driven by what drives the first one", BRIDGE, "if (data != null && be instanceof KineticBlockEntity) DRIVE.forEach(data::remove);", ""),
+            new Mutant("it is, by its place alone", BRIDGE, "\"Source\", ", ""),
+            new Mutant("it keeps turning by itself", BRIDGE, "\"Speed\", ", ""),
+            new Mutant("two motors are in one network", BRIDGE, "\"Network\", ", ""),
             new Mutant("a block's own rule for its empty state is not heard", BRIDGE, "return state.getBlock() instanceof SchematicStateFilter block ? block.filterStates(null, state) : state;", "return state;"),
             new Mutant("nor the one that is registered for it", BRIDGE, "if (rule != null) return rule.filterStates(null, state);", ""),
             new Mutant("a mast costs one of each", BRIDGE, "need.stack.getCount(), Integer::sum", "1, Integer::sum"),

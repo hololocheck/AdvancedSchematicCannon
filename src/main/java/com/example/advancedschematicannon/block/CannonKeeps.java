@@ -27,7 +27,8 @@ public final class CannonKeeps {
                     "OutputSignal", "disabled_slots", "primary_effect", "secondary_effect",
                     "profile", "note_block_sound", "custom_name"),
             // Belts, tanks and vaults hold each other by the first seven. A belt that does not know its length takes its chain
-            // for a broken one and breaks it; tanks and vaults find themselves anew where they stand, by LastKnownPos.
+            // for a broken one and breaks it; which chain it is of, CannonBelts says. Tanks and vaults find themselves anew
+            // where they stand, by LastKnownPos.
             "create", Set.of(
                     "Controller", "IsController", "LastKnownPos", "Size", "Height", "Length", "Index",
                     "Casing", "Covered", "Dye", "Window",

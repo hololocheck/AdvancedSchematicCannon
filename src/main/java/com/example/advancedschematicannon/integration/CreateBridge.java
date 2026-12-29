@@ -9,6 +9,9 @@ import com.simibubi.create.api.schematic.requirement.SpecialBlockItemRequirement
 import com.simibubi.create.api.schematic.state.SchematicStateFilter;
 import com.simibubi.create.api.schematic.state.SchematicStateFilterRegistry;
 import com.simibubi.create.content.contraptions.StructureTransform;
+import com.simibubi.create.content.contraptions.bearing.MechanicalBearingBlockEntity;
+import com.simibubi.create.content.kinetics.base.KineticBlockEntity;
+import com.simibubi.create.content.kinetics.belt.BeltBlock;
 import com.simibubi.create.content.schematics.requirement.ItemRequirement;
 import com.simibubi.create.foundation.utility.BlockHelper;
 import net.minecraft.core.BlockPos;
@@ -46,6 +49,12 @@ public final class CreateBridge {
 
     private static final boolean LOADED = computeLoaded();
     private static final Set<String> REPORTED = ConcurrentHashMap.newKeySet();
+
+    /** What turns a block, by where that stood when the schematic was made. */
+    private static final Set<String> DRIVE = Set.of("Speed", "Source", "Network", "Sequence", "NeedsSpeedUpdate");
+
+    /** That a bearing carries something round, which is no block of the schematic: it would never take up what is before it. */
+    private static final Set<String> CARRIES = Set.of("Running", "Angle", "SequencedAngleLimit", "LastException", "LastGenerated");
 
     /** The mods with a block that finishes itself. */
     private static @Nullable Set<String> finishing;
@@ -103,12 +112,18 @@ public final class CreateBridge {
      * What Create's cannon would set of all that a block entity holds: what a player has set on it, and no item but what
      * hangs on a placard, which {@link #cost} names. Null when that is nothing.
      *
+     * <p>Nor what drives it: Create tells a block that it has been moved before it reads this, and then that is passed
+     * over. Until 2026-12-30 a copied bearing was driven by the shaft at the first one, wherever it stood, and drove others.</p>
+     *
      * @param be as for {@link #cost}, but it knows its level
      */
     public static @Nullable CompoundTag safeData(BlockEntity be) {
         if (!LOADED) return null;
         try {
-            return BlockHelper.prepareBlockEntityData(be.getLevel(), be.getBlockState(), be);
+            CompoundTag data = BlockHelper.prepareBlockEntityData(be.getLevel(), be.getBlockState(), be);
+            if (data != null && be instanceof KineticBlockEntity) DRIVE.forEach(data::remove);
+            if (data != null && be instanceof MechanicalBearingBlockEntity) CARRIES.forEach(data::remove);
+            return data;
         } catch (Throwable t) {
             report("what comes along with", be.getBlockState().getBlock(), t);
             return null;
@@ -125,6 +140,28 @@ public final class CreateBridge {
         } catch (Throwable t) {
             report("what is in", state.getBlock(), t);
             return state;
+        }
+    }
+
+    /** Whether it is a cell of a belt. */
+    public static boolean isBelt(BlockState state) {
+        if (!LOADED) return false;
+        try {
+            return state.getBlock() instanceof BeltBlock;
+        } catch (Throwable t) {
+            report("whether a belt is", state.getBlock(), t);
+            return false;
+        }
+    }
+
+    /** Where the cell after this one is on its belt, or the one before it; null at that end of the belt. */
+    public static @Nullable BlockPos nextOnBelt(BlockState state, BlockPos pos, boolean forward) {
+        if (!LOADED) return null;
+        try {
+            return BeltBlock.nextSegmentPosition(state, pos, forward);
+        } catch (Throwable t) {
+            report("what is next on", state.getBlock(), t);
+            return null;
         }
     }
 
