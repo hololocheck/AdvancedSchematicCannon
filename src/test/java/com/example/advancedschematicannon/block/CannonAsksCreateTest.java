@@ -170,17 +170,31 @@ class CannonAsksCreateTest {
                             if (stands.getBoolean("IsController") && stands.getInt("Length") == nbt.getInt("Length")) return nbt;
                         }
                         return ofBelt(nbt, new CannonBelts.Place<>(pos, 0, 1));"""),
-            new Wire("the cells of a belt that has lost its head do not go on with that", BLOCK_ENTITY, """
-                    void forgetHead(ServerLevel serverLevel, BlockPos head, BlockState was, int length) {
-                        BlockPos next = CreateBridge.nextOnBelt(was, head, true);
-                        for (int i = 1; i < length && next != null; i++) {
-                            BlockPos at = head.offset(next.subtract(head).multiply(i));
-                            BlockEntity be = serverLevel.getBlockEntity(at);
+            new Wire("a belt that another one takes a cell of is none any more, and its other cells are belts of their own", BLOCK_ENTITY, """
+                    void takeApart(ServerLevel serverLevel, BlockPos pos, CompoundTag cell) {
+                        BlockPos head = NbtUtils.readBlockPos(cell, "Controller").orElse(pos);
+                        BlockEntity first = serverLevel.getBlockEntity(head);
+                        if (first == null || !CreateBridge.isBelt(first.getBlockState())) return;
+                        CompoundTag belt = first.saveWithFullMetadata(serverLevel.registryAccess());
+                        BlockPos next = CreateBridge.nextOnBelt(first.getBlockState(), head, true);
+                        BlockPos step = next == null ? BlockPos.ZERO : next.subtract(head);
+                        if (!belt.getBoolean("IsController") || belt.getInt("Length") != cell.getInt("Length")
+                                || !head.offset(step.multiply(cell.getInt("Index"))).equals(pos)) return;
+                        for (Tag lies : belt.getCompound("Inventory").getList("Items", Tag.TAG_COMPOUND)) {
+                            Containers.dropItemStack(serverLevel, pos.getX(), pos.getY(), pos.getZ(),
+                                    ItemStack.parseOptional(serverLevel.registryAccess(), ((CompoundTag) lies).getCompound("Item")));
+                        }
+                        for (int i = 0; i < belt.getInt("Length"); i++) {
+                            BlockPos at = head.offset(step.multiply(i));
+                            BlockEntity be = at.equals(pos) ? null : serverLevel.getBlockEntity(at);
                             if (be == null || !CreateBridge.isBelt(be.getBlockState())) continue;
                             CompoundTag stands = be.saveWithFullMetadata(serverLevel.registryAccess());
                             if (!NbtUtils.writeBlockPos(head).equals(stands.get("Controller"))) continue;
                             be = anew(serverLevel, be);
-                            if (be != null) be.loadWithComponents(kept("create", stands), serverLevel.registryAccess());
+                            if (be == null) continue;
+                            be.loadWithComponents(ofBelt(kept("create", stands), new CannonBelts.Place<>(at, 0, 1)), serverLevel.registryAccess());
+                            be.setChanged();
+                            serverLevel.sendBlockUpdated(at, be.getBlockState(), be.getBlockState(), Block.UPDATE_CLIENTS);
                         }"""),
             new Wire("and get a block entity that ticks", BLOCK_ENTITY, """
                     BlockEntity anew(ServerLevel serverLevel, BlockEntity be) {
@@ -199,13 +213,11 @@ class CannonAsksCreateTest {
                         if (CreateBridge.isBelt(target)) {
                             CompoundTag stands = be.saveWithFullMetadata(serverLevel.registryAccess());
                             BlockState was = be.getBlockState();
-                            if (alikeBut(Set.of("casing", "waterlogged"), was, target) && Objects.equals(stands.get("Controller"), nbt.get("Controller"))) return nbt;
-                            for (Tag lies : stands.getCompound("Inventory").getList("Items", Tag.TAG_COMPOUND)) {
-                                Containers.dropItemStack(serverLevel, pos.getX(), pos.getY(), pos.getZ(),
-                                        ItemStack.parseOptional(serverLevel.registryAccess(), ((CompoundTag) lies).getCompound("Item")));
-                            }
+                            boolean ofThisBelt = alikeBut(Set.of("casing", "waterlogged", "part"), was, target)
+                                    && stands.getInt("Length") == nbt.getInt("Length") && Objects.equals(stands.get("Controller"), nbt.get("Controller"));
+                            if (ofThisBelt && alikeBut(Set.of("casing", "waterlogged"), was, target)) return nbt;
+                            if (!ofThisBelt || stands.getBoolean("IsController")) takeApart(serverLevel, pos, stands);
                             anew(serverLevel, be);
-                            if (stands.getBoolean("IsController")) forgetHead(serverLevel, pos, was, stands.getInt("Length"));
                             return kept("create", stands).merge(nbt);
                         }
                         String held = switch (BuiltInRegistries.BLOCK.getKey(be.getBlockState().getBlock()).toString()) {
@@ -717,16 +729,42 @@ class CannonAsksCreateTest {
             new Mutant("a cell that was of another belt goes on handing things to that one", BLOCK_ENTITY, "\n            anew(serverLevel, be);", ""),
             new Mutant("a cell that is set anew never ticks", BLOCK_ENTITY, "serverLevel.setBlockEntity(anew);", "serverLevel.removeBlockEntity(be.getBlockPos());"),
             new Mutant("what lies on a belt that is built over itself is gone", BLOCK_ENTITY,
-                    "if (alikeBut(Set.of(\"casing\", \"waterlogged\"), was, target) && Objects.equals(stands.get(\"Controller\"), nbt.get(\"Controller\"))) return nbt;", ""),
-            new Mutant("a belt that ran another way turns by what drove that", BLOCK_ENTITY, "if (alikeBut(Set.of(\"casing\", \"waterlogged\"), was, target) && Objects", "if (Objects"),
-            new Mutant("the head of another belt stays", BLOCK_ENTITY, " && Objects.equals(stands.get(\"Controller\"), nbt.get(\"Controller\"))) return nbt;", ") return nbt;"),
+                    "if (ofThisBelt && alikeBut(Set.of(\"casing\", \"waterlogged\"), was, target)) return nbt;", ""),
+            new Mutant("a belt that ran another way turns by what drove that", BLOCK_ENTITY,
+                    "boolean ofThisBelt = alikeBut(Set.of(\"casing\", \"waterlogged\", \"part\"), was, target)", "boolean ofThisBelt = true"),
+            new Mutant("a shaft that is new in a belt does not drive it", BLOCK_ENTITY,
+                    "if (ofThisBelt && alikeBut(Set.of(\"casing\", \"waterlogged\"), was, target)) return nbt;", "if (ofThisBelt) return nbt;"),
+            new Mutant("a belt with a shaft through it falls apart when it is built over itself", BLOCK_ENTITY,
+                    "if (!ofThisBelt || stands.getBoolean(\"IsController\")) takeApart", "takeApart"),
+            new Mutant("a head that is set anew leaves the others with the old one's list", BLOCK_ENTITY,
+                    "if (!ofThisBelt || stands.getBoolean(\"IsController\")) takeApart", "if (!ofThisBelt) takeApart"),
+            new Mutant("a belt that got shorter falls apart for a cell it no longer has", BLOCK_ENTITY,
+                    " || belt.getInt(\"Length\") != cell.getInt(\"Length\")\n                ", ""),
+            new Mutant("the head of another belt stays", BLOCK_ENTITY,
+                    " && Objects.equals(stands.get(\"Controller\"), nbt.get(\"Controller\"));", ";"),
             new Mutant("a cell names a head that was skipped", BLOCK_ENTITY, "withItsHead(serverLevel, targetPos, targetState, placement.nbt());", "placement.nbt();"),
             new Mutant("two cells ask each other for ever", BLOCK_ENTITY,
                     "if (stands.getBoolean(\"IsController\") && stands.getInt(\"Length\") == nbt.getInt(\"Length\")) return nbt;", "return nbt;"),
             new Mutant("a cell joins a longer belt that stands where its head was to be", BLOCK_ENTITY, " && stands.getInt(\"Length\") == nbt.getInt(\"Length\")) return nbt;", ") return nbt;"),
             new Mutant("or one that runs another way", BLOCK_ENTITY, "\n                && alikeBut(Set.of(\"casing\", \"waterlogged\", \"part\"), head.getBlockState(), target)) {", ") {"),
-            new Mutant("a hopper on the rest of a belt feeds nothing", BLOCK_ENTITY, "if (stands.getBoolean(\"IsController\")) forgetHead(serverLevel, pos, was, stands.getInt(\"Length\"));", ""),
-            new Mutant("and that changes nothing", BLOCK_ENTITY, "be = anew(serverLevel, be);", ""),
+            new Mutant("a hopper on the rest of a belt feeds nothing", BLOCK_ENTITY,
+                    "if (!ofThisBelt || stands.getBoolean(\"IsController\")) takeApart(serverLevel, pos, stands);", ""),
+            new Mutant("and that changes nothing", BLOCK_ENTITY,
+                    "be = anew(serverLevel, be);", ""),
+            new Mutant("the rest of a belt feeds the one that stands where its head was", BLOCK_ENTITY, "ofBelt(kept(\"create\", stands), new CannonBelts.Place<>(at, 0, 1))", "kept(\"create\", stands)"),
+            new Mutant("a belt that gets shorter keeps what lies behind its end", BLOCK_ENTITY, "\n                    && stands.getInt(\"Length\") == nbt.getInt(\"Length\") && Objects", " && Objects"),
+            new Mutant("a belt that is only named is taken apart as well", BLOCK_ENTITY,
+                    "\n                || !head.offset(step.multiply(cell.getInt(\"Index\"))).equals(pos)) return;", ") return;"),
+            new Mutant("one whose head is another belt's is taken apart", BLOCK_ENTITY,
+                    "!belt.getBoolean(\"IsController\") || ", ""),
+            new Mutant("the cell that is taken is left to itself", BLOCK_ENTITY,
+                    "at.equals(pos) ? null : serverLevel.getBlockEntity(at);", "serverLevel.getBlockEntity(at);"),
+            new Mutant("the head that is left keeps its length", BLOCK_ENTITY,
+                    "for (int i = 0; i < belt.getInt(\"Length\"); i++) {", "for (int i = 1; i < belt.getInt(\"Length\"); i++) {"),
+            new Mutant("the players see the old belt", BLOCK_ENTITY,
+                    "serverLevel.sendBlockUpdated(at, be.getBlockState(), be.getBlockState(), Block.UPDATE_CLIENTS);", ""),
+            new Mutant("it is not saved", BLOCK_ENTITY,
+                    "be.setChanged();\n            serverLevel.sendBlockUpdated(at", "serverLevel.sendBlockUpdated(at"),
             new Mutant("another belt behind it is touched", BLOCK_ENTITY, "if (!NbtUtils.writeBlockPos(head).equals(stands.get(\"Controller\"))) continue;", ""),
             new Mutant("those behind a cell that is of another belt by now are not reached", BLOCK_ENTITY, "equals(stands.get(\"Controller\"))) continue;", "equals(stands.get(\"Controller\"))) return;"),
             new Mutant("no cell names a head", BLOCK_ENTITY, "|| nbt.getBoolean(\"IsController\")) return nbt;", "|| nbt.getBoolean(\"IsController\")) return nbt; if (true) return ofBelt(nbt, new CannonBelts.Place<>(pos, 0, 1));"),

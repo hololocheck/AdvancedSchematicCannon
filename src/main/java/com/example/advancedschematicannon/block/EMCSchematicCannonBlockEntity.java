@@ -707,14 +707,12 @@ public class EMCSchematicCannonBlockEntity extends BlockEntity implements MenuPr
         if (CreateBridge.isBelt(target)) {
             CompoundTag stands = be.saveWithFullMetadata(serverLevel.registryAccess());
             BlockState was = be.getBlockState();
-            if (alikeBut(Set.of("casing", "waterlogged"), was, target) && Objects.equals(stands.get("Controller"), nbt.get("Controller"))) return nbt;
-            // The head of a belt has all that lies on it.
-            for (Tag lies : stands.getCompound("Inventory").getList("Items", Tag.TAG_COMPOUND)) {
-                Containers.dropItemStack(serverLevel, pos.getX(), pos.getY(), pos.getZ(),
-                        ItemStack.parseOptional(serverLevel.registryAccess(), ((CompoundTag) lies).getCompound("Item")));
-            }
+            boolean ofThisBelt = alikeBut(Set.of("casing", "waterlogged", "part"), was, target)
+                    && stands.getInt("Length") == nbt.getInt("Length") && Objects.equals(stands.get("Controller"), nbt.get("Controller"));
+            if (ofThisBelt && alikeBut(Set.of("casing", "waterlogged"), was, target)) return nbt;
+            // A shaft that a player has put through the middle of a belt, or taken out, leaves it the same belt.
+            if (!ofThisBelt || stands.getBoolean("IsController")) takeApart(serverLevel, pos, stands);
             anew(serverLevel, be);
-            if (stands.getBoolean("IsController")) forgetHead(serverLevel, pos, was, stands.getInt("Length"));
             return kept("create", stands).merge(nbt);
         }
         String held = switch (BuiltInRegistries.BLOCK.getKey(be.getBlockState().getBlock()).toString()) {
@@ -746,20 +744,35 @@ public class EMCSchematicCannonBlockEntity extends BlockEntity implements MenuPr
     }
 
     /**
-     * The other cells of a belt whose head is not that any more, those that the schematic has nothing for: each keeps the way
-     * to what lies on the belt once it has it, and would go on putting things there, where nobody finds them. Some of the
-     * cells between can be of another belt by now.
+     * A belt that another one takes a cell of is none any more. What lies on it falls off, which its head has all of, and
+     * each cell that is left is a belt of its own: it would go on handing things to a head that is another belt's, or to a
+     * list that nobody moves. A belt that the cell only names stays as it is: a copy that the cannon built before
+     * 2026-12-30 names the one it was copied from.
      */
-    private static void forgetHead(ServerLevel serverLevel, BlockPos head, BlockState was, int length) {
-        BlockPos next = CreateBridge.nextOnBelt(was, head, true);
-        for (int i = 1; i < length && next != null; i++) {
-            BlockPos at = head.offset(next.subtract(head).multiply(i));
-            BlockEntity be = serverLevel.getBlockEntity(at);
+    private static void takeApart(ServerLevel serverLevel, BlockPos pos, CompoundTag cell) {
+        BlockPos head = NbtUtils.readBlockPos(cell, "Controller").orElse(pos);
+        BlockEntity first = serverLevel.getBlockEntity(head);
+        if (first == null || !CreateBridge.isBelt(first.getBlockState())) return;
+        CompoundTag belt = first.saveWithFullMetadata(serverLevel.registryAccess());
+        BlockPos next = CreateBridge.nextOnBelt(first.getBlockState(), head, true);
+        BlockPos step = next == null ? BlockPos.ZERO : next.subtract(head);
+        if (!belt.getBoolean("IsController") || belt.getInt("Length") != cell.getInt("Length")
+                || !head.offset(step.multiply(cell.getInt("Index"))).equals(pos)) return;
+        for (Tag lies : belt.getCompound("Inventory").getList("Items", Tag.TAG_COMPOUND)) {
+            Containers.dropItemStack(serverLevel, pos.getX(), pos.getY(), pos.getZ(),
+                    ItemStack.parseOptional(serverLevel.registryAccess(), ((CompoundTag) lies).getCompound("Item")));
+        }
+        for (int i = 0; i < belt.getInt("Length"); i++) {
+            BlockPos at = head.offset(step.multiply(i));
+            BlockEntity be = at.equals(pos) ? null : serverLevel.getBlockEntity(at);
             if (be == null || !CreateBridge.isBelt(be.getBlockState())) continue;
             CompoundTag stands = be.saveWithFullMetadata(serverLevel.registryAccess());
             if (!NbtUtils.writeBlockPos(head).equals(stands.get("Controller"))) continue;
             be = anew(serverLevel, be);
-            if (be != null) be.loadWithComponents(kept("create", stands), serverLevel.registryAccess());
+            if (be == null) continue;
+            be.loadWithComponents(ofBelt(kept("create", stands), new CannonBelts.Place<>(at, 0, 1)), serverLevel.registryAccess());
+            be.setChanged();
+            serverLevel.sendBlockUpdated(at, be.getBlockState(), be.getBlockState(), Block.UPDATE_CLIENTS);
         }
     }
 
